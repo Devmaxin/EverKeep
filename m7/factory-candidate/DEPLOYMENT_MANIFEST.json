@@ -1,0 +1,81 @@
+{
+  "contractName": "VaultFactory",
+  "status": "NOT_DEPLOYED",
+  "network": "BNB Smart Chain Testnet",
+  "chainId": 97,
+  "historicalDeployedFactory": "0x5f4AE696aC5ba2456B3F5BEAC07CB83eFa3d4B94",
+  "historicalDeploymentTx": "0x19c87b9aeea96b2a491e926a68a2ab4d747a21fe3060c30c8b6b11c2cd78cc46",
+  "compiler": {
+    "version": "0.8.27",
+    "longVersion": "0.8.27+commit.40a35a09",
+    "evmVersion": "cancun",
+    "optimizer": {
+      "enabled": true,
+      "runs": 200
+    },
+    "viaIR": true
+  },
+  "constructorAbi": {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "token_",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  "requiredConstructorArgs": {
+    "token_": "0xbD875FBC6048461f703691793049Da082CeF9e78 (VERIFIED_CUSDC_MOCK on Chain ID 97)"
+  },
+  "externalLinkReferences": {
+    "vaultFactory": {},
+    "familyVault": {},
+    "requiresLinking": false
+  },
+  "estimatedDeploymentGas": "NOT_VERIFIED",
+  "hashesSha256": {
+    "sources": {
+      "contracts/FamilyVault.sol": "cb413e39babb5def39575dbfd2018288079daa93783fb07b16382bfb295e17e6",
+      "contracts/VaultFactory.sol": "399f0617f729a312536192b5b253521004923c07b5e9c36ced21cba22aae3fd6",
+      "contracts/interfaces/IFamilyVault.sol": "63f57de3556d50a703936647e5e3a0fb360655702bc3d7b39366f1f3fc62d94e",
+      "contracts/interfaces/IVaultFactory.sol": "b20037d4557c7f90f39ed2c332db194230e51f819140f0049753c3b0f8542ce9"
+    },
+    "candidate": {
+      "VaultFactory.json": "3777eb51ecf2c0da9eb2dc0bf49d32e49b28ea6bd34447829359d107e85c3830",
+      "VaultFactory.abi.json": "59f08ce93aefe8c9537c8e6f67ad8aae9cf33fb03f92d7a8f661ee032c9680d7",
+      "VaultFactory.creation.hex": "11a5158ac4b216803d3556d9cef4d437c7c67af039e8e9140291adfab0060dc2",
+      "VaultFactory.runtime.hex": "d6a461e565acbf64eb0216b08f39594394aab0b74e74baac883453a211fe58a3",
+      "FamilyVault.creation.hex": "f8a1d4398a55a112c40b616ad7d65681a298ad449b4d4742527a087279323532",
+      "build-info/2974d71ebea524c31d85e1980763518a.json": "2ab5f341822922db08b1b122acaa8cce0822ae61937dac09dde17e75270665ec"
+    },
+    "canonicalUntouched": {
+      "VaultFactory.json": "90e2c30607fac7420a0a9163d3ca37ba293dc4bbcbf059ba64bece0fa3db5020",
+      "VaultFactory.creation.hex": "339d7777aec548985c5cff0033e34951db3e3b819d2bfc91b8d92313dd9280fb",
+      "VaultFactory.runtime.hex": "adae16aa74bffe8ebc8a909c42f27a1603863f3d8d13c5d47ed470f562b191ed"
+    }
+  },
+  "verification": {
+    "candidateDiffersFromCanonical": true,
+    "embeddedFamilyVaultExactFullMatch": true,
+    "embeddedFamilyVaultPrefixMatch": true,
+    "signatureExpiryTooFarSelector": "0x85dd73cb",
+    "signatureExpiryTooFarInCandidateRuntime": true,
+    "maxCheckInSigLifetimeSelector": "0x2259ef2c",
+    "maxCheckInSigLifetimeInCandidateRuntime": true,
+    "maxCheckInSigLifetimeHex900Present": true,
+    "canonicalCreationHasSignatureExpiryTooFar": false,
+    "candidateCreationHasSignatureExpiryTooFar": true,
+    "familyVaultCreationByteLength": 18073,
+    "vaultFactoryCreationByteLength": 19644,
+    "vaultFactoryRuntimeByteLength": 19255
+  },
+  "deploymentPrerequisites": [
+    "Explicit user approval to deploy new VaultFactory via MetaMask (Chain ID 97)",
+    "Verify connected MetaMask account holds sufficient tBNB for deployment gas",
+    "Pass exact constructor argument token_ = 0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "Independently verify deployed runtime bytecode and token() immutable post-deployment",
+    "Update FACTORY_ADDRESS in backend config ONLY after post-deployment verification PASS"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "project": "Confidential Family Vault MVP",
+  "status": "specification_ready_technical_pocs_pending",
+  "approved_clarifications": {
+    "primary_wallet": "MetaMask; others only after testing",
+    "vault_deployment": "one dedicated vault per owner via factory",
+    "checkin_fallback": "direct owner-wallet transaction if relayer unavailable",
+    "succession_execution": "permissionless after deadline when not paused",
+    "beneficiary_notifications": [
+      "when designated",
+      "after confirmed succession execution"
+    ],
+    "email_verification": "owner and beneficiaries before activation",
+    "funding_onboarding": "guide USDCMock acquisition and cUSDCMock wrapping; no custom faucet",
+    "network": "BNB Smart Chain testnet only",
+    "recovery": "restricted migration/recovery without arbitrary admin custody",
+    "allocation_privacy": "encrypted if technically feasible; no silent plaintext downgrade"
+  },
+  "fixed_parameters": {
+    "chain_id": 97,
+    "asset": "cUSDCMock only",
+    "reserve_default_bps": 7000,
+    "reserve_min_bps": 1000,
+    "reserve_max_bps": 9000,
+    "checkin_interval_default_days": 14,
+    "checkin_interval_min_days": 7,
+    "checkin_interval_max_days": 90,
+    "grace_default_days": 7,
+    "grace_min_days": 3,
+    "grace_max_days": 30,
+    "max_beneficiaries": 5,
+    "allocation_total_bps": 10000
+  },
+  "technical_pocs_pending": true
+}

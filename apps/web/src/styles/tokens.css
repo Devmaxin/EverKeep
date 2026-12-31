@@ -1,0 +1,72 @@
+:root {
+  /* Brand & Core Palette — Light Theme (Default) */
+  --ek-bg: #f5f7fb;
+  --ek-surface: #ffffff;
+  --ek-surface-muted: #eef2f8;
+  --ek-navy: #17233b;
+  --ek-ink: #17233b;
+  --ek-ink-secondary: #4a5975;
+  --ek-ink-muted: #6c7a94;
+  --ek-primary: #2563eb;
+  --ek-primary-dark: #123c78;
+  --ek-primary-soft: #e8f0fe;
+  --ek-border: #e2e8f2;
+  --ek-border-strong: #cdd7e6;
+
+  /* Semantic Colours */
+  --ek-success: #15803d;
+  --ek-success-soft: #dcfce7;
+  --ek-warning: #b45309;
+  --ek-warning-soft: #fef3c7;
+  --ek-error: #b91c1c;
+  --ek-error-soft: #fee2e2;
+
+  /* Typography */
+  --ek-font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --ek-font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --ek-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii */
+  --ek-radius-sm: 8px;
+  --ek-radius-md: 12px;
+  --ek-radius-lg: 20px;
+  --ek-radius-xl: 28px;
+  --ek-radius-pill: 9999px;
+
+  /* Elevation Shadows */
+  --ek-shadow-sm: 0 1px 2px rgba(23, 35, 59, 0.05);
+  --ek-shadow-md: 0 8px 24px rgba(18, 60, 120, 0.08);
+  --ek-shadow-lg: 0 24px 64px rgba(12, 32, 68, 0.16);
+  --ek-shadow-preview: 0 32px 80px rgba(9, 28, 66, 0.22), 0 4px 16px rgba(9, 28, 66, 0.08);
+
+  /* Layout */
+  --ek-container: 1200px;
+
+  /* Motion Tokens (GPU-composited transform & opacity only) */
+  --ek-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ek-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ek-duration-fast: 140ms;
+  --ek-duration-base: 200ms;
+  --ek-duration-page: 280ms;
+}
+
+/* Dark Theme Design Tokens (Ready for authenticated app) */
+[data-theme="dark"] {
+  --ek-bg: #101827;
+  --ek-surface: #172235;
+  --ek-surface-muted: #1e2c44;
+  --ek-ink: #f8fafc;
+  --ek-ink-secondary: #cbd5e1;
+  --ek-ink-muted: #94a3b8;
+  --ek-primary: #75a7ff;
+  --ek-primary-dark: #4f86f7;
+  --ek-primary-soft: rgba(117, 167, 255, 0.14);
+  --ek-border: #26344d;
+  --ek-border-strong: #354766;
+  --ek-success: #4ade80;
+  --ek-success-soft: rgba(74, 222, 128, 0.12);
+  --ek-warning: #fbbf24;
+  --ek-warning-soft: rgba(251, 191, 36, 0.12);
+  --ek-error: #f87171;
+  --ek-error-soft: rgba(248, 113, 113, 0.12);
+}

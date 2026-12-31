@@ -1,0 +1,210 @@
+# Everkeep Backend API Worker (Cloudflare Workers Free-Tier Only)
+# Target network: BNB Smart Chain Testnet ONLY (Chain ID 97)
+# Infrastructure budget: N0 / $0 (no paid upgrades, no VPS, no external DB)
+# NOTE: No real production D1 IDs or secrets are configured in M1.
+#       Preview and production values below are placeholders pending explicit approval.
+
+name = "everkeep-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-26"
+account_id = "b25a1beae19ed1e578078b19dd49cac5"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+CHAIN_ID = "97"
+FACTORY_ADDRESS = "0x30a904308e8bd903e236e93b4e09342b0a09d08f"
+CUSDC_MOCK_ADDRESS = "0xbd875fbc6048461f703691793049da082cef9e78"
+USDC_MOCK_ADDRESS = "0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc"
+BSC_TESTNET_RPC_PRIMARY = "https://bsc-testnet-dataseed.bnbchain.org"
+BSC_TESTNET_RPC_FALLBACK = "https://bsc-testnet-rpc.publicnode.com"
+MAX_CHECK_IN_SIG_LIFETIME_SECONDS = "900"
+QUEUE_OPS_SOFT_CAP_DAILY = "6000"
+D1_WRITES_SOFT_CAP_DAILY = "70000"
+RESEND_EMAILS_SOFT_CAP_DAILY = "80"
+RETENTION_NOTIFICATION_DAYS = "30"
+MAX_REORG_SEARCH_DEPTH = "100"
+ENVIRONMENT = "local"
+
+[triggers]
+# Exactly 3 Cron Triggers per Worker (Cloudflare Workers Free limit: max 3/Worker, 5/account).
+# Cron handlers are lightweight dispatchers ONLY (10 ms CPU limit).
+crons = [
+  "*/5 * * * *",
+  "*/15 * * * *",
+  "0 * * * *"
+]
+
+# Edge burst-protection rate limiter (approximate & location-specific; never authoritative).
+[[ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[[d1_databases]]
+binding = "DB"
+database_name = "everkeep-db-local"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "drizzle"
+
+[[queues.producers]]
+binding = "JOBS_QUEUE"
+queue = "everkeep-jobs-local"
+
+[[queues.producers]]
+binding = "DLQ"
+queue = "everkeep-jobs-dlq-local"
+
+[[queues.consumers]]
+queue = "everkeep-jobs-local"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "everkeep-jobs-dlq-local"
+
+# ---------------------------------------------------------------------------
+# Local environment (wrangler dev --local --env local)
+# ---------------------------------------------------------------------------
+[env.local]
+name = "everkeep-api-local"
+
+[env.local.vars]
+ENVIRONMENT = "local"
+CHAIN_ID = "97"
+FACTORY_ADDRESS = "0x30a904308e8bd903e236e93b4e09342b0a09d08f"
+CUSDC_MOCK_ADDRESS = "0xbd875fbc6048461f703691793049da082cef9e78"
+USDC_MOCK_ADDRESS = "0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc"
+BSC_TESTNET_RPC_PRIMARY = "https://bsc-testnet-dataseed.bnbchain.org"
+BSC_TESTNET_RPC_FALLBACK = "https://bsc-testnet-rpc.publicnode.com"
+MAX_CHECK_IN_SIG_LIFETIME_SECONDS = "900"
+QUEUE_OPS_SOFT_CAP_DAILY = "6000"
+D1_WRITES_SOFT_CAP_DAILY = "70000"
+RESEND_EMAILS_SOFT_CAP_DAILY = "80"
+RETENTION_NOTIFICATION_DAYS = "30"
+MAX_REORG_SEARCH_DEPTH = "100"
+
+[[env.local.d1_databases]]
+binding = "DB"
+database_name = "everkeep-db-local"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "drizzle"
+
+[[env.local.queues.producers]]
+binding = "JOBS_QUEUE"
+queue = "everkeep-jobs-local"
+
+[[env.local.queues.producers]]
+binding = "DLQ"
+queue = "everkeep-jobs-dlq-local"
+
+[[env.local.queues.consumers]]
+queue = "everkeep-jobs-local"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "everkeep-jobs-dlq-local"
+
+[[env.local.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+# ---------------------------------------------------------------------------
+# Preview environment (placeholders only — NOT provisioned in M1)
+# ---------------------------------------------------------------------------
+[env.preview]
+name = "everkeep-api-preview"
+
+[env.preview.vars]
+ENVIRONMENT = "preview"
+CHAIN_ID = "97"
+FACTORY_ADDRESS = "0x30a904308e8bd903e236e93b4e09342b0a09d08f"
+CUSDC_MOCK_ADDRESS = "0xbd875fbc6048461f703691793049da082cef9e78"
+USDC_MOCK_ADDRESS = "0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc"
+BSC_TESTNET_RPC_PRIMARY = "https://bsc-testnet-dataseed.bnbchain.org"
+BSC_TESTNET_RPC_FALLBACK = "https://bsc-testnet-rpc.publicnode.com"
+MAX_CHECK_IN_SIG_LIFETIME_SECONDS = "900"
+QUEUE_OPS_SOFT_CAP_DAILY = "6000"
+D1_WRITES_SOFT_CAP_DAILY = "70000"
+RESEND_EMAILS_SOFT_CAP_DAILY = "80"
+RETENTION_NOTIFICATION_DAYS = "30"
+MAX_REORG_SEARCH_DEPTH = "100"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "everkeep-db-preview"
+database_id = "REPLACE_WITH_PREVIEW_D1_ID"
+migrations_dir = "drizzle"
+
+[[env.preview.queues.producers]]
+binding = "JOBS_QUEUE"
+queue = "everkeep-jobs-preview"
+
+[[env.preview.queues.producers]]
+binding = "DLQ"
+queue = "everkeep-jobs-dlq-preview"
+
+[[env.preview.queues.consumers]]
+queue = "everkeep-jobs-preview"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "everkeep-jobs-dlq-preview"
+
+[[env.preview.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }
+
+# ---------------------------------------------------------------------------
+# Production environment (placeholders only — NOT provisioned in M1)
+# ---------------------------------------------------------------------------
+[env.production]
+name = "everkeep-api-production"
+
+[env.production.vars]
+ENVIRONMENT = "production"
+CHAIN_ID = "97"
+FACTORY_ADDRESS = "0x30a904308e8bd903e236e93b4e09342b0a09d08f"
+CUSDC_MOCK_ADDRESS = "0xbd875fbc6048461f703691793049da082cef9e78"
+USDC_MOCK_ADDRESS = "0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc"
+BSC_TESTNET_RPC_PRIMARY = "https://bsc-testnet-dataseed.bnbchain.org"
+BSC_TESTNET_RPC_FALLBACK = "https://bsc-testnet-rpc.publicnode.com"
+MAX_CHECK_IN_SIG_LIFETIME_SECONDS = "900"
+QUEUE_OPS_SOFT_CAP_DAILY = "6000"
+D1_WRITES_SOFT_CAP_DAILY = "70000"
+RESEND_EMAILS_SOFT_CAP_DAILY = "80"
+RETENTION_NOTIFICATION_DAYS = "30"
+MAX_REORG_SEARCH_DEPTH = "100"
+CURRENT_EMAIL_KEY_VERSION = "1"
+CURRENT_VERIF_TOKEN_ENC_KEY_VERSION = "1"
+CURRENT_HMAC_KEY_VERSION = "1"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "everkeep-db-production"
+database_id = "0c5cbec6-7fd5-437b-8e4f-6ab37e2677bf"
+migrations_dir = "drizzle"
+
+[[env.production.queues.producers]]
+binding = "JOBS_QUEUE"
+queue = "everkeep-jobs-production"
+
+[[env.production.queues.producers]]
+binding = "DLQ"
+queue = "everkeep-jobs-dlq-production"
+
+[[env.production.queues.consumers]]
+queue = "everkeep-jobs-production"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "everkeep-jobs-dlq-production"
+
+[[env.production.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }
+
+[env.production.triggers]
+crons = ["*/5 * * * *", "*/15 * * * *", "0 * * * *"]

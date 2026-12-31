@@ -1,0 +1,262 @@
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
+@import "@fontsource/space-grotesk/700.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--ek-font-body);
+  background-color: var(--ek-bg);
+  color: var(--ek-ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  overflow-x: hidden;
+  background-color: var(--ek-bg);
+  color: var(--ek-ink);
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--ek-font-display);
+  letter-spacing: -0.025em;
+}
+
+.font-mono-tech {
+  font-family: var(--ek-font-mono);
+}
+
+/* Consistent accessible focus rings */
+:focus-visible {
+  outline: 2px solid var(--ek-primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.ek-container {
+  width: 100%;
+  max-width: var(--ek-container);
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .ek-container {
+    padding-inline: 2rem;
+  }
+}
+
+/* Hero atmospheric outer shell inspired by serene daylight sky framing */
+.ek-hero-shell {
+  background: linear-gradient(160deg, #0b4191 0%, #123c78 48%, #0d2b5c 100%);
+}
+
+.ek-hero-surface {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  box-shadow: 0 28px 80px rgba(4, 18, 48, 0.35);
+}
+
+@media (min-width: 768px) {
+  .ek-hero-surface {
+    border-radius: 32px;
+  }
+}
+
+/* Consistent motion primitives (transform & opacity only, off-main-thread) */
+.ek-scene-enter {
+  animation: ekFadeLift 0.45s var(--ek-ease-out) both;
+}
+
+.ek-page-enter {
+  animation: ekPageEnter var(--ek-duration-page) var(--ek-ease-out);
+}
+
+.ek-panel-enter {
+  animation: ekPanelEnter var(--ek-duration-base) var(--ek-ease-out) both;
+}
+
+.ek-modal-backdrop {
+  animation: ekBackdropFade 180ms var(--ek-ease-out) both;
+}
+
+.ek-modal-card {
+  animation: ekModalEnter var(--ek-duration-base) var(--ek-ease-out) both;
+}
+
+.ek-drawer-enter {
+  transform-origin: top center;
+  animation: ekDrawerEnter 180ms var(--ek-ease-out) both;
+}
+
+.ek-toast-enter {
+  animation: ekToastEnter var(--ek-duration-base) var(--ek-ease-out) both;
+}
+
+.ek-tx-status {
+  animation: ekPanelEnter 180ms var(--ek-ease-out) both;
+}
+
+.ek-tx-confirmed {
+  animation: ekConfirmedPop 220ms var(--ek-ease-out) both;
+}
+
+.ek-btn-press {
+  transition:
+    transform var(--ek-duration-fast) var(--ek-ease-out),
+    opacity var(--ek-duration-fast) ease,
+    background-color var(--ek-duration-fast) ease,
+    color var(--ek-duration-fast) ease,
+    border-color var(--ek-duration-fast) ease;
+}
+
+.ek-btn-press:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ek-hover-lift {
+    transition: transform var(--ek-duration-fast) var(--ek-ease-out);
+  }
+  .ek-hover-lift:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.ek-accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms var(--ek-ease-out),
+    opacity 180ms var(--ek-ease-out);
+}
+
+.ek-accordion-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.ek-accordion-inner {
+  overflow: hidden;
+}
+
+@keyframes ekFadeLift {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ekPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ekPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ekBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ekModalEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ekDrawerEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ekToastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ekConfirmedPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .ek-scene-enter,
+  .ek-page-enter,
+  .ek-panel-enter,
+  .ek-modal-backdrop,
+  .ek-modal-card,
+  .ek-drawer-enter,
+  .ek-toast-enter,
+  .ek-tx-status,
+  .ek-tx-confirmed {
+    animation: none;
+  }
+  .ek-btn-press:not(:disabled):active,
+  .ek-hover-lift:hover {
+    transform: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

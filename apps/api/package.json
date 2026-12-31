@@ -1,0 +1,23 @@
+{
+  "name": "@everkeep/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Everkeep Stage 2 M1 Cloudflare Workers + D1 + Queues API foundation (Chain ID 97 only, zero-cost free tier)",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "dev:local": "wrangler dev --local --env local",
+    "d1:migrate:local": "wrangler d1 migrations apply DB --local --env local"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.44.5",
+    "hono": "4.9.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20250918.0",
+    "drizzle-kit": "0.31.4",
+    "typescript": "5.8.2",
+    "wrangler": "4.37.1"
+  }
+}

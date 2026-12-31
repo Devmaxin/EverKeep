@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Hardhat / Solidity build artifacts
+artifacts/
+cache/
+fhevmTemp/
+typechain-types/
+coverage/
+coverage.json
+
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+apps/api/.dev.vars
+apps/api/.dev.vars.*
+
+# Cloudflare Wrangler local state
+.wrangler/
+apps/api/.wrangler/
+
+# Logs & temp
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+apps/api/test/.tmp-*/
+
+# IDE
+.vscode/
+.idea/
+
+# OS / miscellaneous
+dist/
+build/
+tmp/

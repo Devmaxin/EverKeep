@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Everkeep — MetaMask VaultFactory Deployment (BNB Testnet Only)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1017;
+      --card: #141a24;
+      --border: #263042;
+      --text: #e6edf3;
+      --muted: #93a1b5;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 16px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .container { max-width: 920px; margin: 0 auto; }
+    h1 { font-size: 1.45rem; margin: 0 0 6px; }
+    h2 { font-size: 1.05rem; margin: 0 0 10px; }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin: 0 0 20px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      margin-right: 6px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      gap: 6px 12px;
+      font-size: 0.88rem;
+    }
+    .kv .k { color: var(--muted); }
+    .kv .v { font-family: var(--mono); word-break: break-all; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .ok { color: #86efac; }
+    .err { color: #fca5a5; }
+    .warn { color: #fcd34d; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #1f2937;
+      color: var(--text);
+      padding: 9px 15px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: #2563eb; }
+    button.danger { background: #dc2626; border-color: #b91c1c; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .status-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      border: 1px solid var(--border);
+      background: #0f141c;
+    }
+    .status-box.ok { border-color: rgba(34, 197, 94, 0.45); color: #bbf7d0; }
+    .status-box.warn { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+    .status-box.err { border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    a { color: #60a5fa; }
+    .note { color: var(--muted); font-size: 0.82rem; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Everkeep M7 — MetaMask VaultFactory Candidate Deployment</h1>
+    <p class="subtitle">
+      <span class="badge">M7 Candidate (900s Cap)</span>
+      <span class="badge">Chain ID 97 Only</span>
+      <span class="badge">MetaMask Exclusive Signer</span>
+      <span class="badge">Zero Private Keys</span>
+      <span class="badge">Local Only (127.0.0.1)</span>
+    </p>
+
+    <div class="card">
+      <h2>Step 1 — Connect Wallet (Explicit User Click Required)</h2>
+      <div class="actions">
+        <button id="btn-connect" class="primary">Connect Wallet</button>
+      </div>
+      <div id="status-wallet" class="status-box">Disconnected. Click "Connect Wallet" to authorize MetaMask access.</div>
+    </div>
+
+    <div class="card">
+      <h2>Step 2 — Deployment Preflight (All 10 Checks Must Pass)</h2>
+      <div class="actions">
+        <button id="btn-preflight" disabled>Run Preflight Checks</button>
+      </div>
+      <div id="status-preflight" class="status-box">Connect MetaMask on Chain ID 97 first.</div>
+      <table id="preflight-table" style="display:none;">
+        <thead>
+          <tr><th>Status</th><th>Check</th><th>Detail</th></tr>
+        </thead>
+        <tbody id="preflight-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Step 3 — Transaction Review</h2>
+      <div class="kv">
+        <div class="k">Contract</div><div class="v">VaultFactory</div>
+        <div class="k">Network</div><div class="v">BNB Smart Chain Testnet</div>
+        <div class="k">Chain ID</div><div class="v">97</div>
+        <div class="k">Deployer Address</div><div class="v" id="rev-deployer">—</div>
+        <div class="k">Constructor Argument</div><div class="v" id="rev-ctor">token_ = 0xbD875FBC6048461f703691793049Da082CeF9e78</div>
+        <div class="k">ABI-Encoded Arg (32 bytes)</div><div class="v" id="rev-ctor-enc">000000000000000000000000bd875fbc6048461f703691793049da082cef9e78</div>
+        <div class="k">Transaction Destination</div><div class="v">Contract creation (to = null)</div>
+        <div class="k">Estimated Gas Limit (+20% buf)</div><div class="v" id="rev-gas">—</div>
+        <div class="k">Current Gas Price</div><div class="v" id="rev-gasprice">—</div>
+        <div class="k">Estimated Deployment Cost</div><div class="v" id="rev-fee">—</div>
+        <div class="k">Transaction Value</div><div class="v">0 tBNB</div>
+        <div class="k">Transaction Data Hash (SHA-256)</div><div class="v" id="rev-data-sha256">—</div>
+        <div class="k">Artifact Build-Info</div><div class="v" id="rev-buildinfo">—</div>
+        <div class="k">Bytecode SHA-256</div><div class="v" id="rev-sha256">—</div>
+        <div class="k">Bytecode Sizes</div><div class="v" id="rev-sizes">—</div>
+      </div>
+      <p class="note">
+        <strong>Warnings:</strong> Testnet-only deployment (mock tokens, zero real value). Contracts have not undergone an independent third-party audit. Deployment is disabled until all 10 preflight checks pass, gas estimation succeeds, and balance covers the estimated fee. MetaMask will display the transaction for your final review and signature.
+      </p>
+      <div class="actions">
+        <button id="btn-deploy" class="danger" disabled>Deploy VaultFactory</button>
+      </div>
+      <div id="status-deploy" class="status-box">Awaiting preflight pass.</div>
+    </div>
+
+    <div class="card" id="receipt-card" style="display:none;">
+      <h2>Step 4 — Confirmed Deployment Receipt</h2>
+      <div class="kv">
+        <div class="k">Deployed Contract Address</div><div class="v" id="rcpt-address">—</div>
+        <div class="k">Transaction Hash</div><div class="v" id="rcpt-hash">—</div>
+        <div class="k">Deployment Block Number</div><div class="v" id="rcpt-block">—</div>
+        <div class="k">Gas Used</div><div class="v" id="rcpt-gas">—</div>
+        <div class="k">Deployer Address</div><div class="v" id="rcpt-deployer">—</div>
+        <div class="k">Network</div><div class="v">BNB Smart Chain Testnet (Chain ID 97)</div>
+        <div class="k">BscScan Transaction</div><div class="v" id="rcpt-tx-link">—</div>
+        <div class="k">BscScan Contract</div><div class="v" id="rcpt-contract-link">—</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { ethers } from "/vendor/ethers.min.js";
+    import {
+      EXPECTED_CHAIN_ID,
+      VERIFIED_CUSDC_MOCK,
+      ERC7984_INTERFACE_ID,
+      applyGasBuffer,
+      runPreflight,
+      sha256Hex,
+      validateFeeDataAndBalance,
+      verifyArtifactIntegrity,
+    } from "/preflight.mjs";
+
+    const el = (id) => document.getElementById(id);
+    const setBox = (id, text, cls = "") => {
+      const box = el(id);
+      box.textContent = text;
+      box.className = "status-box" + (cls ? " " + cls : "");
+    };
+
+    let browserProvider = null;
+    let connectedAddress = null;
+    let connectedChainId = null;
+    let artifactBundle = null;
+    let preflightPassed = false;
+    let gasReady = false;
+
+    function updateDeployButton() {
+      el("btn-deploy").disabled = !(preflightPassed && gasReady);
+    }
+
+    function resetPreflight() {
+      preflightPassed = false;
+      gasReady = false;
+      el("preflight-table").style.display = "none";
+      el("rev-gas").textContent = "—";
+      el("rev-gasprice").textContent = "—";
+      el("rev-fee").textContent = "—";
+      el("rev-data-sha256").textContent = "—";
+      updateDeployButton();
+    }
+
+    async function refreshWalletState() {
+      resetPreflight();
+      if (!window.ethereum) {
+        setBox("status-wallet", "MetaMask (window.ethereum) not detected in this browser.", "err");
+        el("btn-preflight").disabled = true;
+        return;
+      }
+      const accounts = await window.ethereum.request({ method: "eth_accounts" });
+      if (!accounts || accounts.length === 0) {
+        connectedAddress = null;
+        el("rev-deployer").textContent = "—";
+        setBox("status-wallet", "Disconnected. Click \"Connect Wallet\" to authorize MetaMask access.", "");
+        el("btn-preflight").disabled = true;
+        return;
+      }
+      const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+      connectedChainId = Number(BigInt(chainHex));
+      connectedAddress = ethers.getAddress(accounts[0]);
+      el("rev-deployer").textContent = connectedAddress;
+
+      if (connectedChainId !== EXPECTED_CHAIN_ID) {
+        setBox(
+          "status-wallet",
+          `Wrong network: ${connectedAddress} is on Chain ID ${connectedChainId}. Switch MetaMask to BNB Smart Chain Testnet (Chain ID 97).`,
+          "err"
+        );
+        el("btn-preflight").disabled = true;
+        return;
+      }
+
+      browserProvider = new ethers.BrowserProvider(window.ethereum);
+      setBox(
+        "status-wallet",
+        `Connected: ${connectedAddress} on BNB Smart Chain Testnet (Chain ID 97).`,
+        "ok"
+      );
+      el("btn-preflight").disabled = false;
+    }
+
+    // Load artifact metadata passively and verify pinned SHA-256 in-browser (no wallet connection!)
+    (async () => {
+      try {
+        const res = await fetch("/artifact.json");
+        if (!res.ok) {
+          const detail = await res.text();
+          throw new Error(`HTTP ${res.status}: ${detail}`);
+        }
+        artifactBundle = await res.json();
+        const artCheck = await verifyArtifactIntegrity(artifactBundle.artifact);
+        const m = artifactBundle.metadata;
+        el("rev-buildinfo").textContent = `${m.buildInfoFile || "unknown"} (solc ${m.solcLongVersion || "?"}, ${m.evmVersion || "?"}, viaIR=${m.viaIR})`;
+        el("rev-sha256").textContent = `${artCheck.actualSha256 || "invalid"} (approved: ${artCheck.expectedSha256})`;
+        el("rev-sizes").textContent = `initcode: ${m.initcodeBytes} B | runtime: ${m.runtimeBytes} B`;
+        if (!artCheck.ok) {
+          setBox("status-preflight", `Artifact integrity FAILED in browser: ${artCheck.errors.join(" ")}`, "err");
+          setBox("status-deploy", "Deployment blocked: artifact hash mismatch.", "err");
+          el("btn-deploy").disabled = true;
+        }
+      } catch (err) {
+        setBox("status-preflight", `Failed to load verified VaultFactory artifact: ${err.message}`, "err");
+        setBox("status-deploy", "Deployment blocked: verified artifact unavailable.", "err");
+      }
+    })();
+
+    // Explicit click ONLY for wallet connection.
+    el("btn-connect").addEventListener("click", async () => {
+      try {
+        if (!window.ethereum) {
+          throw new Error("MetaMask (window.ethereum) is not installed.");
+        }
+        await window.ethereum.request({ method: "eth_requestAccounts" });
+        await refreshWalletState();
+      } catch (err) {
+        const msg = err?.code === 4001 ? "User rejected wallet connection." : (err?.message || String(err));
+        setBox("status-wallet", `Connection failed: ${msg}`, "err");
+      }
+    });
+
+    if (window.ethereum?.on) {
+      window.ethereum.on("chainChanged", () => {
+        refreshWalletState().catch(() => {});
+      });
+      window.ethereum.on("accountsChanged", () => {
+        refreshWalletState().catch(() => {});
+      });
+    }
+
+    el("btn-preflight").addEventListener("click", async () => {
+      resetPreflight();
+      setBox("status-preflight", "Running preflight checks...", "");
+      try {
+        if (!artifactBundle) {
+          const res = await fetch("/artifact.json");
+          if (!res.ok) {
+            const detail = await res.text();
+            throw new Error(`HTTP ${res.status}: ${detail}`);
+          }
+          artifactBundle = await res.json();
+        }
+        const net = await browserProvider.getNetwork();
+        const chainId = Number(net.chainId);
+        const balanceWei = await browserProvider.getBalance(connectedAddress);
+        const tokenCode = await browserProvider.getCode(VERIFIED_CUSDC_MOCK);
+
+        let decimals = null;
+        let protocolId = null;
+        let supportsErc7984 = false;
+        if (tokenCode && tokenCode !== "0x") {
+          const token = new ethers.Contract(
+            VERIFIED_CUSDC_MOCK,
+            [
+              "function decimals() view returns (uint8)",
+              "function confidentialProtocolId() view returns (uint256)",
+              "function supportsInterface(bytes4 interfaceId) view returns (bool)",
+            ],
+            browserProvider
+          );
+          const [decRes, protoRes, ifaceRes] = await Promise.all([
+            token.decimals(),
+            token.confidentialProtocolId(),
+            token.supportsInterface(ERC7984_INTERFACE_ID),
+          ]);
+          decimals = Number(decRes);
+          protocolId = protoRes;
+          supportsErc7984 = ifaceRes === true;
+        }
+
+        const result = await runPreflight({
+          connectedAddress,
+          chainId,
+          balanceWei,
+          tokenAddress: VERIFIED_CUSDC_MOCK,
+          tokenCode,
+          decimals,
+          protocolId,
+          supportsErc7984,
+          artifact: artifactBundle.artifact,
+          constructorArgs: [VERIFIED_CUSDC_MOCK],
+        });
+
+        const tbody = el("preflight-body");
+        tbody.innerHTML = "";
+        for (const c of result.checks) {
+          const tr = document.createElement("tr");
+          const sTd = document.createElement("td");
+          sTd.className = c.passed ? "ok" : "err";
+          sTd.textContent = c.passed ? "PASS" : "FAIL";
+          const lTd = document.createElement("td");
+          lTd.textContent = c.label;
+          const dTd = document.createElement("td");
+          dTd.style.fontFamily = "var(--mono)";
+          dTd.textContent = c.detail;
+          tr.append(sTd, lTd, dTd);
+          tbody.appendChild(tr);
+        }
+        el("preflight-table").style.display = "table";
+
+        if (!result.ok) {
+          setBox("status-preflight", `Preflight FAILED (${result.errors.length} issue(s)). Deployment disabled.`, "err");
+          setBox("status-deploy", "Fix preflight failures before deploying.", "err");
+          return;
+        }
+
+        preflightPassed = true;
+        setBox("status-preflight", "All 10 preflight checks PASSED. Estimating deployment gas...", "ok");
+
+        // Estimate deployment gas without signing or broadcasting
+        const factory = new ethers.ContractFactory(
+          artifactBundle.artifact.abi,
+          artifactBundle.artifact.bytecode
+        );
+        const deployTx = await factory.getDeployTransaction(VERIFIED_CUSDC_MOCK);
+        const dataSha256 = await sha256Hex(deployTx.data);
+        el("rev-data-sha256").textContent = dataSha256;
+
+        const [gasEst, feeData] = await Promise.all([
+          browserProvider.estimateGas({ to: null, data: deployTx.data, from: connectedAddress, value: 0n }),
+          browserProvider.getFeeData(),
+        ]);
+        const bufferedGasLimit = applyGasBuffer(gasEst);
+        const feeCheck = validateFeeDataAndBalance(feeData, bufferedGasLimit, balanceWei);
+        el("rev-gas").textContent = `${bufferedGasLimit.toString()} (raw est: ${gasEst.toString()}, +20% buffer)`;
+        el("rev-gasprice").textContent = feeCheck.gasPrice
+          ? `${ethers.formatUnits(feeCheck.gasPrice, "gwei")} gwei (${feeCheck.gasPrice.toString()} wei)`
+          : "Unavailable";
+        el("rev-fee").textContent = feeCheck.estFeeWei
+          ? `~${ethers.formatEther(feeCheck.estFeeWei)} tBNB (estimate)`
+          : "Unavailable — verification failed";
+
+        if (!feeCheck.ok) {
+          gasReady = false;
+          setBox("status-deploy", feeCheck.error, "err");
+          updateDeployButton();
+          return;
+        }
+
+        gasReady = true;
+        setBox("status-deploy", "Ready. Review transaction details above and click \"Deploy VaultFactory\" to sign in MetaMask.", "ok");
+        updateDeployButton();
+      } catch (err) {
+        const msg = err?.shortMessage || err?.message || String(err);
+        setBox("status-preflight", `Preflight error: ${msg}`, "err");
+        setBox("status-deploy", "Deployment disabled due to preflight error.", "err");
+        updateDeployButton();
+      }
+    });
+
+    // Explicit click ONLY for deployment transaction.
+    el("btn-deploy").addEventListener("click", async () => {
+      if (!(preflightPassed && gasReady)) return;
+      el("btn-deploy").disabled = true;
+      el("receipt-card").style.display = "none";
+      try {
+        // Re-verify active chain immediately before requesting signature
+        const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+        if (Number(BigInt(chainHex)) !== EXPECTED_CHAIN_ID) {
+          throw new Error(`Network changed: expected Chain ID 97, got ${Number(BigInt(chainHex))}.`);
+        }
+
+        setBox("status-deploy", "Waiting for your signature in MetaMask...", "warn");
+        const signer = await browserProvider.getSigner();
+        const signerAddr = await signer.getAddress();
+        if (signerAddr.toLowerCase() !== connectedAddress.toLowerCase()) {
+          throw new Error("Active MetaMask account changed. Re-run preflight checks.");
+        }
+
+        const factory = new ethers.ContractFactory(
+          artifactBundle.artifact.abi,
+          artifactBundle.artifact.bytecode,
+          signer
+        );
+        const contract = await factory.deploy(VERIFIED_CUSDC_MOCK);
+        const tx = contract.deploymentTransaction();
+        if (!tx) throw new Error("Deployment transaction was not returned.");
+
+        setBox("status-deploy", `Transaction submitted (${tx.hash}). Waiting for confirmation...`, "warn");
+        const receipt = await tx.wait();
+        if (!receipt || receipt.status !== 1) {
+          throw new Error(`Deployment reverted or receipt missing (txHash=${tx.hash}).`);
+        }
+
+        const deployedAddress = await contract.getAddress();
+        const deployedCode = await browserProvider.getCode(deployedAddress);
+        if (!deployedCode || deployedCode === "0x") {
+          throw new Error(`Receipt succeeded, but no bytecode found at ${deployedAddress}.`);
+        }
+
+        const txUrl = `https://testnet.bscscan.com/tx/${tx.hash}`;
+        const addrUrl = `https://testnet.bscscan.com/address/${deployedAddress}`;
+        el("rcpt-address").textContent = deployedAddress;
+        el("rcpt-hash").textContent = tx.hash;
+        el("rcpt-block").textContent = String(receipt.blockNumber);
+        el("rcpt-gas").textContent = receipt.gasUsed.toString();
+        el("rcpt-deployer").textContent = signerAddr;
+        el("rcpt-tx-link").innerHTML = `<a href="${txUrl}" target="_blank" rel="noopener noreferrer">${txUrl}</a>`;
+        el("rcpt-contract-link").innerHTML = `<a href="${addrUrl}" target="_blank" rel="noopener noreferrer">${addrUrl}</a>`;
+        el("receipt-card").style.display = "block";
+        setBox("status-deploy", `Deployment CONFIRMED at ${deployedAddress}.`, "ok");
+      } catch (err) {
+        let msg = err?.shortMessage || err?.message || String(err);
+        if (err?.code === 4001 || err?.code === "ACTION_REJECTED") {
+          msg = "Transaction rejected in MetaMask.";
+        }
+        setBox("status-deploy", `Deployment failed: ${msg}`, "err");
+        updateDeployButton();
+      }
+    });
+  </script>
+</body>
+</html>

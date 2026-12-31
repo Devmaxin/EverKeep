@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Everkeep Phase B — Confidential Balance Verification (Read-Only)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1017;
+      --card: #141a24;
+      --border: #263042;
+      --text: #e6edf3;
+      --muted: #93a1b5;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 16px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .container { max-width: 900px; margin: 0 auto; }
+    h1 { font-size: 1.45rem; margin: 0 0 6px; }
+    h2 { font-size: 1.05rem; margin: 0 0 10px; }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin: 0 0 20px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--text);
+      margin-right: 6px;
+    }
+    .badge.ok { border-color: rgba(34, 197, 94, 0.5); color: #86efac; background: rgba(34, 197, 94, 0.12); }
+    .badge.warn { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
+    .badge.err { border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; background: rgba(239, 68, 68, 0.12); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      gap: 6px 12px;
+      font-size: 0.88rem;
+    }
+    .kv .k { color: var(--muted); }
+    .kv .v { font-family: var(--mono); word-break: break-all; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #1f2937;
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: #2563eb; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    pre {
+      margin: 10px 0 0;
+      padding: 12px;
+      border-radius: 8px;
+      background: #0a0d12;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 360px;
+    }
+    .status-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      border: 1px solid var(--border);
+      background: #0f141c;
+    }
+    .status-box.ok { border-color: rgba(34, 197, 94, 0.45); color: #bbf7d0; }
+    .status-box.warn { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+    .status-box.err { border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .result-big {
+      font-size: 1.55rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      margin-top: 6px;
+    }
+    .note { color: var(--muted); font-size: 0.82rem; margin-top: 8px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "ethers": "/node_modules/ethers/dist/ethers.min.js",
+        "wasm-feature-detect": "/node_modules/wasm-feature-detect/dist/esm/index.js",
+        "@noble/curves/": "/node_modules/@fhevm/sdk/node_modules/@noble/curves/",
+        "@noble/hashes/": "/node_modules/@fhevm/sdk/node_modules/@noble/hashes/",
+        "@fhevm/sdk/ethers": "/node_modules/@fhevm/sdk/_esm/ethers/index.js",
+        "@fhevm/sdk/actions/base": "/node_modules/@fhevm/sdk/_esm/core/actions/base/index.js",
+        "@fhevm/sdk/actions/chain": "/node_modules/@fhevm/sdk/_esm/core/actions/chain/index.js",
+        "@fhevm/sdk/chains": "/node_modules/@fhevm/sdk/_esm/core/chains/index.js",
+        "@zama-fhe/sdk/chains": "/node_modules/@zama-fhe/sdk/dist/esm/chains/index.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="container">
+    <h1>Everkeep — Phase B Final Confidential Balance Verification</h1>
+    <p class="subtitle">
+      <span class="badge">Chain ID 97 Only</span>
+      <span class="badge">Read-Only</span>
+      <span class="badge">Zero Transactions</span>
+      <span class="badge">Zero Private Keys</span>
+      Temporary local verification tool using <code>@zama-fhe/sdk@3.10.0</code> chain preset &amp; <code>@fhevm/sdk@0.13.9</code> (<code>ethers</code> + TKMS WASM).
+    </p>
+
+    <div class="card">
+      <h2>Verified Target Configuration</h2>
+      <div class="kv">
+        <div class="k">Network</div><div class="v">BNB Smart Chain Testnet (Chain ID 97)</div>
+        <div class="k">Expected Wallet</div><div class="v" id="cfg-wallet"></div>
+        <div class="k">USDCMock (ERC-20)</div><div class="v" id="cfg-usdc"></div>
+        <div class="k">cUSDCMock (ERC-7984)</div><div class="v" id="cfg-cusdc"></div>
+        <div class="k">Protocol ID</div><div class="v">10001</div>
+        <div class="k">Zama Relayer</div><div class="v" id="cfg-relayer"></div>
+        <div class="k">Decryption Verifier (Domain)</div><div class="v" id="cfg-dec-verifier"></div>
+        <div class="k">ACL Host</div><div class="v" id="cfg-acl"></div>
+        <div class="k">KMS Verifier Host</div><div class="v" id="cfg-kms"></div>
+        <div class="k">Protocol Config Host</div><div class="v" id="cfg-protocol-config"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Step 1 — Connect MetaMask &amp; Check Chain ID 97</h2>
+      <div class="actions">
+        <button id="btn-connect" class="primary">Connect MetaMask</button>
+      </div>
+      <div id="status-wallet" class="status-box">Not connected.</div>
+    </div>
+
+    <div class="card">
+      <h2>Step 2 — Read On-Chain State (Zero Signature, Zero Gas)</h2>
+      <div class="actions">
+        <button id="btn-read" disabled>Read Balance Handle &amp; ACL</button>
+      </div>
+      <div id="status-chain" class="status-box">Connect MetaMask on Chain ID 97 first.</div>
+      <div id="chain-details" class="kv" style="margin-top:12px; display:none;"></div>
+    </div>
+
+    <div class="card">
+      <h2>Step 3 — Prepare Exact EIP-712 Decryption Permit (Zero Signature, Zero Gas)</h2>
+      <p class="note">
+        Initializes TKMS WASM locally, generates an ephemeral transport keypair in memory, reads the live KMS signers context from Chain ID 97, and builds the exact V1 EIP-712 request for your review. <strong>No signature is requested in this step.</strong>
+      </p>
+      <div class="actions">
+        <button id="btn-prepare" disabled>Prepare EIP-712 Signing Request</button>
+      </div>
+      <div id="status-prepare" class="status-box">Complete Step 2 first.</div>
+      <pre id="eip712-preview" style="display:none;"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Step 4 — Sign Permit &amp; Decrypt via Zama Relayer (Off-Chain, Zero Gas)</h2>
+      <p class="note">
+        Clicking this button asks MetaMask to sign the exact <code>UserDecryptRequestVerification</code> EIP-712 typed data shown above. It sends <strong>no blockchain transaction</strong> and authorizes read-only decryption of <code>cUSDCMock</code> only for 1 day using your ephemeral transport key.
+      </p>
+      <div class="actions">
+        <button id="btn-decrypt" class="primary" disabled>Approve Signature &amp; Decrypt Balance</button>
+      </div>
+      <div id="status-decrypt" class="status-box">Prepare the EIP-712 request in Step 3 first.</div>
+      <div id="result-area" style="display:none; margin-top:12px;">
+        <div class="note">Verified Decrypted Balance</div>
+        <div id="result-human" class="result-big"></div>
+        <div id="result-raw" class="note" style="font-family:var(--mono);"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Diagnostic Log</h2>
+      <pre id="log"></pre>
+    </div>
+  </div>
+
+  <script type="module">
+    import { ethers } from "ethers";
+    import { bscTestnet } from "@zama-fhe/sdk/chains";
+    import { defineFhevmChain } from "@fhevm/sdk/chains";
+    import {
+      setFhevmRuntimeConfig,
+      initFhevmDecryptRuntime,
+      createFhevmDecryptClient,
+    } from "@fhevm/sdk/ethers";
+    import { createUnsignedLegacyDecryptionPermitEip712 } from "@fhevm/sdk/actions/base";
+    import { parseSignedDecryptionPermit } from "@fhevm/sdk/actions/chain";
+
+    // Fixed, verified Phase B constants (Chain ID 97 only).
+    const EXPECTED_CHAIN_ID = 97;
+    const EXPECTED_WALLET = "0x96079047dFA1378A8f36837f119fd23cD9173F48";
+    const USDC_MOCK = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
+    const CUSDC_MOCK = "0xbD875FBC6048461f703691793049Da082CeF9e78";
+    const PROTOCOL_CONFIG_ADDRESS = "0xC320dd3d4e15D8E4c20dff42fE09Aa936A88b3ED";
+    const ZERO_HANDLE = "0x" + "0".repeat(64);
+    const DURATION_SECONDS = 86400; // 1 day (minimum supported V1 duration)
+
+    const bscFhevmChain = defineFhevmChain({
+      id: bscTestnet.id,
+      fhevm: {
+        contracts: {
+          acl: { address: bscTestnet.aclContractAddress },
+          inputVerifier: { address: bscTestnet.inputVerifierContractAddress },
+          kmsVerifier: { address: bscTestnet.kmsContractAddress },
+          protocolConfig: { address: PROTOCOL_CONFIG_ADDRESS },
+        },
+        relayerUrl: bscTestnet.relayerUrl,
+        gateway: {
+          id: bscTestnet.gatewayChainId,
+          contracts: {
+            decryption: { address: bscTestnet.verifyingContractAddressDecryption },
+            inputVerification: { address: bscTestnet.verifyingContractAddressInputVerification },
+          },
+        },
+      },
+    });
+
+    const el = (id) => document.getElementById(id);
+    const logLines = [];
+    function log(msg) {
+      const ts = new Date().toISOString().slice(11, 23);
+      logLines.push(`[${ts}] ${msg}`);
+      el("log").textContent = logLines.join("\n");
+    }
+    function setBox(id, text, cls = "") {
+      const box = el(id);
+      box.textContent = text;
+      box.className = "status-box" + (cls ? " " + cls : "");
+    }
+    function jsonSafe(obj) {
+      return JSON.stringify(obj, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2);
+    }
+
+    // Populate verified config display
+    el("cfg-wallet").textContent = EXPECTED_WALLET;
+    el("cfg-usdc").textContent = USDC_MOCK;
+    el("cfg-cusdc").textContent = CUSDC_MOCK;
+    el("cfg-relayer").textContent = bscTestnet.relayerUrl;
+    el("cfg-dec-verifier").textContent = bscTestnet.verifyingContractAddressDecryption;
+    el("cfg-acl").textContent = bscTestnet.aclContractAddress;
+    el("cfg-kms").textContent = bscTestnet.kmsContractAddress;
+    el("cfg-protocol-config").textContent = PROTOCOL_CONFIG_ADDRESS;
+
+    let browserProvider = null;
+    let connectedAddress = null;
+    let tokenDecimals = 6;
+    let balanceHandle = null;
+    let fhevmClient = null;
+    let transportKeyPair = null;
+    let unsignedEip712 = null;
+    let runtimeInitialized = false;
+
+    function resetFromStep2() {
+      balanceHandle = null;
+      transportKeyPair = null;
+      unsignedEip712 = null;
+      el("chain-details").style.display = "none";
+      el("eip712-preview").style.display = "none";
+      el("result-area").style.display = "none";
+      el("btn-prepare").disabled = true;
+      el("btn-decrypt").disabled = true;
+    }
+
+    async function verifyWalletAndChain() {
+      if (!window.ethereum) {
+        setBox("status-wallet", "MetaMask (window.ethereum) was not detected in this browser.", "err");
+        el("btn-read").disabled = true;
+        return false;
+      }
+      const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+      const chainId = Number(BigInt(chainHex));
+      const accounts = await window.ethereum.request({ method: "eth_accounts" });
+      if (!accounts || accounts.length === 0) {
+        setBox("status-wallet", "No account connected.", "warn");
+        el("btn-read").disabled = true;
+        resetFromStep2();
+        return false;
+      }
+      connectedAddress = ethers.getAddress(accounts[0]);
+      if (chainId !== EXPECTED_CHAIN_ID) {
+        setBox(
+          "status-wallet",
+          `Wrong network: connected to Chain ID ${chainId}. Switch MetaMask to BNB Smart Chain Testnet (Chain ID 97).`,
+          "err"
+        );
+        el("btn-read").disabled = true;
+        resetFromStep2();
+        return false;
+      }
+      browserProvider = new ethers.BrowserProvider(window.ethereum);
+      const matchesExpected = connectedAddress.toLowerCase() === EXPECTED_WALLET.toLowerCase();
+      setBox(
+        "status-wallet",
+        matchesExpected
+          ? `Connected: ${connectedAddress} on Chain ID 97 (matches expected Phase B wallet).`
+          : `Connected: ${connectedAddress} on Chain ID 97 (WARNING: differs from expected wallet ${EXPECTED_WALLET}).`,
+        matchesExpected ? "ok" : "warn"
+      );
+      el("btn-read").disabled = false;
+      return true;
+    }
+
+    el("btn-connect").addEventListener("click", async () => {
+      try {
+        if (!window.ethereum) {
+          throw new Error("MetaMask (window.ethereum) is not installed in this browser.");
+        }
+        await window.ethereum.request({ method: "eth_requestAccounts" });
+        const ok = await verifyWalletAndChain();
+        if (ok) {
+          log(`Wallet connected: ${connectedAddress} (Chain ID 97)`);
+        } else {
+          log("Wallet connected, but network check failed (not Chain ID 97).");
+        }
+      } catch (err) {
+        const msg = err?.code === 4001 ? "User rejected wallet connection request." : (err?.message || String(err));
+        setBox("status-wallet", `Connection error: ${msg}`, "err");
+        log(`ERROR connect: ${msg}`);
+      }
+    });
+
+    if (window.ethereum?.on) {
+      window.ethereum.on("chainChanged", () => {
+        log("MetaMask chainChanged event received — re-checking.");
+        resetFromStep2();
+        verifyWalletAndChain().catch((e) => log(`chainChanged check error: ${e.message}`));
+      });
+      window.ethereum.on("accountsChanged", () => {
+        log("MetaMask accountsChanged event received — re-checking.");
+        resetFromStep2();
+        verifyWalletAndChain().catch((e) => log(`accountsChanged check error: ${e.message}`));
+      });
+    }
+
+    el("btn-read").addEventListener("click", async () => {
+      try {
+        resetFromStep2();
+        setBox("status-chain", "Reading live state from Chain ID 97...", "");
+        const network = await browserProvider.getNetwork();
+        if (Number(network.chainId) !== EXPECTED_CHAIN_ID) {
+          throw new Error(`Expected Chain ID 97, got ${network.chainId.toString()}.`);
+        }
+        const block = await browserProvider.getBlockNumber();
+        const usdc = new ethers.Contract(
+          USDC_MOCK,
+          ["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)"],
+          browserProvider
+        );
+        const cusdc = new ethers.Contract(
+          CUSDC_MOCK,
+          [
+            "function confidentialBalanceOf(address) view returns (bytes32)",
+            "function decimals() view returns (uint8)",
+            "function confidentialProtocolId() view returns (uint256)",
+          ],
+          browserProvider
+        );
+        const acl = new ethers.Contract(
+          bscTestnet.aclContractAddress,
+          ["function isAllowed(bytes32,address) view returns (bool)"],
+          browserProvider
+        );
+
+        const [usdcBal, usdcDec, handle, cusdcDec, protoId] = await Promise.all([
+          usdc.balanceOf(connectedAddress),
+          usdc.decimals(),
+          cusdc.confidentialBalanceOf(connectedAddress),
+          cusdc.decimals(),
+          cusdc.confidentialProtocolId(),
+        ]);
+
+        tokenDecimals = Number(cusdcDec);
+        balanceHandle = handle;
+        const isZero = handle.toLowerCase() === ZERO_HANDLE;
+        const [allowedWallet, allowedToken] = isZero
+          ? [false, false]
+          : await Promise.all([
+              acl.isAllowed(handle, connectedAddress),
+              acl.isAllowed(handle, CUSDC_MOCK),
+            ]);
+
+        const details = el("chain-details");
+        details.style.display = "grid";
+        details.innerHTML = "";
+        const rows = [
+          ["Latest Block", `#${block}`],
+          ["USDCMock Balance", `${ethers.formatUnits(usdcBal, Number(usdcDec))} USDCMock (raw: ${usdcBal.toString()})`],
+          ["cUSDCMock Decimals", `${tokenDecimals}`],
+          ["cUSDCMock Protocol ID", protoId.toString()],
+          ["confidentialBalanceOf Handle", handle],
+          ["ACL isAllowed(handle, wallet)", String(allowedWallet)],
+          ["ACL isAllowed(handle, cUSDCMock)", String(allowedToken)],
+        ];
+        for (const [k, v] of rows) {
+          const kd = document.createElement("div");
+          kd.className = "k";
+          kd.textContent = k;
+          const vd = document.createElement("div");
+          vd.className = "v";
+          vd.textContent = v;
+          details.append(kd, vd);
+        }
+
+        if (isZero) {
+          setBox("status-chain", "Handle is all zeros (uninitialized / zero confidential balance). Nothing to decrypt.", "warn");
+          log("Read complete: confidential balance handle is zero.");
+          return;
+        }
+        if (!allowedWallet) {
+          setBox("status-chain", "Handle exists, but ACL isAllowed(handle, wallet) is FALSE. Decryption is not authorized.", "err");
+          log(`Read complete: ACL denied for ${connectedAddress} on handle ${handle}.`);
+          return;
+        }
+        setBox("status-chain", "On-chain handle verified and ACL permits this wallet to decrypt.", "ok");
+        log(`Read complete: block #${block}, handle=${handle}, protocolId=${protoId.toString()}, ACL=true`);
+        el("btn-prepare").disabled = false;
+      } catch (err) {
+        const msg = err?.shortMessage || err?.message || String(err);
+        setBox("status-chain", `Chain read failed: ${msg}`, "err");
+        log(`ERROR read: ${msg}`);
+      }
+    });
+
+    el("btn-prepare").addEventListener("click", async () => {
+      try {
+        el("btn-decrypt").disabled = true;
+        setBox("status-prepare", "Initializing @fhevm/sdk TKMS WASM and building V1 EIP-712 permit...", "");
+        if (!runtimeInitialized) {
+          setFhevmRuntimeConfig({ numberType: "bigint", auth: undefined });
+          await initFhevmDecryptRuntime();
+          runtimeInitialized = true;
+          log("TKMS decryption WASM runtime initialized.");
+        }
+        fhevmClient = createFhevmDecryptClient({
+          chain: bscFhevmChain,
+          provider: browserProvider,
+        });
+        transportKeyPair = await fhevmClient.generateTransportKeyPair();
+        const startTimestamp = Math.floor(Date.now() / 1000) - 60;
+        unsignedEip712 = await createUnsignedLegacyDecryptionPermitEip712(fhevmClient, {
+          transportKeyPair,
+          contractAddresses: [CUSDC_MOCK],
+          startTimestamp,
+          durationSeconds: DURATION_SECONDS,
+        });
+
+        const preview = el("eip712-preview");
+        preview.style.display = "block";
+        preview.textContent = jsonSafe(unsignedEip712);
+
+        setBox(
+          "status-prepare",
+          `EIP-712 V1 permit ready (TKMS v${transportKeyPair.tkmsVersion}). Review the exact payload below before clicking Step 4.`,
+          "ok"
+        );
+        log(`Prepared EIP-712 permit: primaryType=${unsignedEip712.primaryType}, chainId=${unsignedEip712.domain.chainId.toString()}, extraData=${unsignedEip712.message.extraData}`);
+        el("btn-decrypt").disabled = false;
+      } catch (err) {
+        const msg = err?.shortMessage || err?.message || String(err);
+        setBox("status-prepare", `Permit preparation failed: ${msg}`, "err");
+        log(`ERROR prepare: ${msg}`);
+      }
+    });
+
+    el("btn-decrypt").addEventListener("click", async () => {
+      try {
+        el("btn-decrypt").disabled = true;
+        el("result-area").style.display = "none";
+        setBox("status-decrypt", "Waiting for your EIP-712 signature in MetaMask (off-chain, zero gas)...", "");
+
+        // Re-verify active network before signing
+        const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+        if (Number(BigInt(chainHex)) !== EXPECTED_CHAIN_ID) {
+          throw new Error(`Network changed: expected Chain ID 97, got ${Number(BigInt(chainHex))}.`);
+        }
+
+        const payload = {
+          domain: {
+            ...unsignedEip712.domain,
+            chainId: Number(unsignedEip712.domain.chainId),
+          },
+          types: unsignedEip712.types,
+          primaryType: unsignedEip712.primaryType,
+          message: unsignedEip712.message,
+        };
+
+        const signature = await window.ethereum.request({
+          method: "eth_signTypedData_v4",
+          params: [connectedAddress, jsonSafe(payload)],
+        });
+        log("EIP-712 signature received from MetaMask. Verifying locally...");
+
+        setBox("status-decrypt", "Verifying signature and requesting decryption shares from Zama relayer...", "");
+        const signedPermit = await parseSignedDecryptionPermit(fhevmClient, {
+          transportKeyPair,
+          serializedPermit: {
+            version: 1,
+            eip712: unsignedEip712,
+            signature,
+            signerAddress: connectedAddress,
+          },
+        });
+
+        const clear = await fhevmClient.decryptValue({
+          encryptedValue: balanceHandle,
+          contractAddress: CUSDC_MOCK,
+          transportKeyPair,
+          signedPermit,
+        });
+
+        const rawValue = typeof clear.value === "bigint" ? clear.value : BigInt(clear.value);
+        const formatted = ethers.formatUnits(rawValue, tokenDecimals);
+        const matchesExpected100 = rawValue === 100_000_000n;
+
+        el("result-area").style.display = "block";
+        el("result-human").textContent = `${formatted} cUSDCMock`;
+        el("result-raw").textContent = `FHE type: ${clear.type} | Raw uint64 base units: ${rawValue.toString()} | Handle: ${balanceHandle}`;
+
+        setBox(
+          "status-decrypt",
+          matchesExpected100
+            ? "VERIFIED: Decrypted balance equals exactly 100.000000 cUSDCMock (100000000 base units)."
+            : `DECRYPTED: Balance is ${formatted} cUSDCMock (${rawValue.toString()} base units).`,
+          matchesExpected100 ? "ok" : "warn"
+        );
+        log(`SUCCESS decrypt: type=${clear.type}, raw=${rawValue.toString()}, formatted=${formatted} cUSDCMock`);
+      } catch (err) {
+        let msg = err?.shortMessage || err?.message || String(err);
+        if (err?.code === 4001 || err?.code === "ACTION_REJECTED") {
+          msg = "Signature request rejected in MetaMask.";
+        }
+        setBox("status-decrypt", `Decryption failed: ${msg}`, "err");
+        log(`ERROR decrypt: ${msg}`);
+        el("btn-decrypt").disabled = false;
+      }
+    });
+
+    log("Verifier loaded. Waiting for MetaMask connection (Chain ID 97).");
+  </script>
+</body>
+</html>
