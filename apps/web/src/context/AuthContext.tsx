@@ -29,7 +29,12 @@ import {
   WalletError,
   type EthereumProvider,
 } from "../lib/wallet";
-import { invalidateFheClient } from "../lib/fhe/beneficiaryFhe";
+import { clearLegacyCredentialStore, invalidateFheClient } from "../lib/fhe/beneficiaryFhe";
+import {
+  isWalletExplicitlyDisconnected,
+  resolveAccountsChangedOutcome,
+  setWalletExplicitlyDisconnected,
+} from "../lib/walletSessionState";
 import {
   connectWalletConnectSession,
   disconnectWalletConnectSession,
@@ -147,6 +152,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const injected = detectMetaMaskProvider();
     setHasMetaMask(Boolean(injected));
 
+    // If the user explicitly disconnected or signed out in this tab, do not
+    // silently re-attach the previously connected MetaMask account via eth_accounts.
+    if (isWalletExplicitlyDisconnected()) {
+      setWalletSource(null);
+      setWalletAddress(null);
+      setChainId(null);
+      setUser(null);
+      csrfTokenRef.current = null;
+      setErrorMessage(null);
+      setErrorCode(null);
+      setStatus("disconnected");
+      return;
+    }
+
     // Deterministic provider priority: never let a stale WalletConnect session override MetaMask.
     let provider: EthereumProvider | null = getActiveWalletProvider();
     let restoredSource: WalletSource | null = walletRegistry.getSource();
@@ -253,35 +272,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         : [];
       const nextAccount = accounts[0] ?? null;
 
-      // Cancel any in-flight authentication attempt and invalidate FHE client on account change.
+      // Cancel any in-flight authentication attempt and invalidate FHE state on every change.
       authAttemptControllerRef.current.cancel();
       invalidateFheClient();
-      activeWalletRef.current = nextAccount;
-
-      setWalletAddress(nextAccount);
+      void clearLegacyCredentialStore();
       setErrorMessage(null);
       setErrorCode(null);
 
-      if (!nextAccount) {
-        setUser(null);
+      const outcome = resolveAccountsChangedOutcome({
+        currentUserAddress: userRef.current?.walletAddress ?? null,
+        nextAccount,
+      });
+
+      if (outcome === "disconnected") {
+        activeWalletRef.current = null;
+        userRef.current = null;
         csrfTokenRef.current = null;
+        persistWalletSource(null);
+        walletRegistry.clear();
+        setWalletExplicitlyDisconnected(true);
+        setWalletSource(null);
+        setWalletAddress(null);
+        setChainId(null);
+        setUser(null);
         setStatus("disconnected");
         showToast("Wallet disconnected.", "info");
         return;
       }
 
-      setUser((currentUser) => {
-        if (currentUser && normalizeAddress(currentUser.walletAddress) !== nextAccount) {
-          csrfTokenRef.current = null;
-          setStatus("session_expired");
-          setErrorCode("ACCOUNT_CHANGED");
-          setErrorMessage(
-            `The active ${getWalletProviderLabel(walletRegistry.getSource())} account changed. Please sign a new message to authenticate this account.`,
-          );
-          return null;
-        }
-        return currentUser;
-      });
+      setWalletExplicitlyDisconnected(false);
+      activeWalletRef.current = nextAccount;
+      setWalletAddress(nextAccount);
+
+      if (outcome === "account_changed") {
+        userRef.current = null;
+        csrfTokenRef.current = null;
+        setUser(null);
+        setStatus("session_expired");
+        setErrorCode("ACCOUNT_CHANGED");
+        setErrorMessage(
+          `The active ${getWalletProviderLabel(walletRegistry.getSource())} account changed. Please sign a new message to authenticate this account.`,
+        );
+      }
     };
 
     const handleChainChanged = (raw: unknown) => {
@@ -307,11 +339,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleDisconnect = () => {
       authAttemptControllerRef.current.cancel();
       invalidateFheClient();
+      void clearLegacyCredentialStore();
       persistWalletSource(null);
       walletRegistry.clear();
+      setWalletExplicitlyDisconnected(true);
       setWalletSource(null);
       activeWalletRef.current = null;
+      userRef.current = null;
       setWalletAddress(null);
+      setChainId(null);
       setUser(null);
       csrfTokenRef.current = null;
       setStatus("disconnected");
@@ -326,7 +362,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       provider.removeListener?.("chainChanged", handleChainChanged);
       provider.removeListener?.("disconnect", handleDisconnect);
     };
-  }, [showToast, user, walletSource]);
+  }, [showToast, walletSource]);
 
   const connectWallet = useCallback(async () => {
     if (!walletRegistry.canSwitchProvider(status === "authenticated", "metamask")) {
@@ -348,24 +384,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const needsAccountSelection = isWalletExplicitlyDisconnected();
+
     setErrorMessage(null);
     setErrorCode(null);
     setStatus("connecting_wallet");
 
     try {
-      const { address, chainId: connectedChain } = await connectMetaMask(provider);
+      const { address, chainId: connectedChain } = await connectMetaMask(provider, {
+        requestAccountSelection: needsAccountSelection,
+      });
+      setWalletExplicitlyDisconnected(false);
       persistWalletSource("metamask");
       walletRegistry.setActiveSource("metamask");
       setWalletSource("metamask");
+      activeWalletRef.current = address;
       setWalletAddress(address);
       setChainId(connectedChain);
 
       if (connectedChain !== BSC_TESTNET_CHAIN_ID) {
+        setUser(null);
+        csrfTokenRef.current = null;
         setStatus("wrong_network");
         return;
       }
 
-      // If an existing session matches this wallet, restore it without prompting for another signature.
+      // If an existing session matches this exact newly selected wallet, restore it.
+      // Never retain a session belonging to a different account.
       try {
         const me = await fetchCurrentUser();
         if (normalizeAddress(me.walletAddress) === address) {
@@ -374,8 +419,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           showToast("Session restored.", "success");
           return;
         }
+        setUser(null);
+        csrfTokenRef.current = null;
       } catch {
-        // Proceed to awaiting user click to authenticate.
+        setUser(null);
+        csrfTokenRef.current = null;
       }
 
       setStatus("disconnected");
@@ -406,8 +454,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { provider, address } = await connectWalletConnectSession();
       const connectedChain = await getChainId(provider);
+      setWalletExplicitlyDisconnected(false);
       persistWalletSource("walletconnect");
       setWalletSource("walletconnect");
+      activeWalletRef.current = address;
       setWalletAddress(address);
       setChainId(connectedChain);
 
@@ -444,16 +494,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const disconnectWallet = useCallback(async () => {
     authAttemptControllerRef.current.cancel();
     invalidateFheClient();
+    void clearLegacyCredentialStore();
+
+    // If an Everkeep backend session is active, revoke it best-effort so stale
+    // cookies cannot remain usable after disconnecting the wallet.
+    if (userRef.current) {
+      try {
+        const rotated = await rotateCsrfToken();
+        if (rotated.csrfToken) {
+          await logoutSession(rotated.csrfToken);
+        }
+      } catch {
+        // Proceed with full local disconnection even if backend session is already expired.
+      }
+    }
+
     await disconnectWalletConnectSession();
+    setWalletExplicitlyDisconnected(true);
     setWalletSource(null);
     activeWalletRef.current = null;
+    userRef.current = null;
+    csrfTokenRef.current = null;
     setWalletAddress(null);
     setChainId(null);
+    setUser(null);
     setErrorMessage(null);
     setErrorCode(null);
-    setStatus(user ? "session_expired" : "disconnected");
-    showToast("Wallet disconnected.", "info");
-  }, [showToast, user]);
+    setStatus("disconnected");
+    showToast(
+      "Wallet disconnected from Everkeep. You can switch accounts in MetaMask or reconnect anytime.",
+      "info",
+    );
+  }, [showToast]);
 
   const switchNetwork = useCallback(async () => {
     const provider = getActiveWalletProvider();
@@ -523,8 +595,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!connectAttempt.isCurrent()) return false;
         } else {
           setStatus("connecting_wallet");
-          const connected = await connectMetaMask(provider);
+          const connected = await connectMetaMask(provider, {
+            requestAccountSelection: isWalletExplicitlyDisconnected(),
+          });
           if (!connectAttempt.isCurrent()) return false;
+          setWalletExplicitlyDisconnected(false);
+          persistWalletSource("metamask");
           walletRegistry.setActiveSource("metamask");
           setWalletSource("metamask");
           targetAddress = connected.address;
@@ -597,8 +673,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Immediately invalidate any in-flight authentication attempt so late responses
     // cannot restore the user session or CSRF token after logout begins.
     authAttemptControllerRef.current.cancel();
+    invalidateFheClient();
+    void clearLegacyCredentialStore();
     setErrorMessage(null);
     setErrorCode(null);
+
+    const finalizeClientLogout = () => {
+      csrfTokenRef.current = null;
+      userRef.current = null;
+      activeWalletRef.current = null;
+      setWalletExplicitlyDisconnected(true);
+      setUser(null);
+      setWalletAddress(null);
+      setChainId(null);
+      setWalletSource(null);
+      setStatus("disconnected");
+    };
 
     try {
       // Obtain a fresh CSRF token tied to the active session before logging out.
@@ -610,10 +700,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         if (err instanceof AuthApiError && err.status === 401) {
           // Server confirms session is already expired/revoked.
-          csrfTokenRef.current = null;
-          setUser(null);
-          setStatus("disconnected");
-          showToast("Signed out.", "info");
+          finalizeClientLogout();
+          showToast("You have been signed out.", "info");
           return true;
         }
         throw err;
@@ -630,9 +718,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      csrfTokenRef.current = null;
-      setUser(null);
-      setStatus("disconnected");
+      finalizeClientLogout();
       showToast("You have been signed out.", "info");
       return true;
     } catch (err) {

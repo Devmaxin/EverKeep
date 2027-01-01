@@ -127,6 +127,10 @@ export const beneficiaries = sqliteTable(
     emailHmac: text("email_hmac").notNull(),
     emailKeyVersion: integer("email_key_version").notNull().default(1),
     hmacKeyVersion: integer("hmac_key_version").notNull().default(1),
+    nameCiphertext: blob("name_ciphertext", { mode: "buffer" }),
+    nameIv: blob("name_iv", { mode: "buffer" }),
+    nameTag: blob("name_tag", { mode: "buffer" }),
+    nameKeyVersion: integer("name_key_version"),
     emailVerifiedAt: integer("email_verified_at"),
     walletBoundAt: integer("wallet_bound_at"),
     lifecycleStatus: text("lifecycle_status").notNull().default("designated"),
@@ -155,6 +159,32 @@ export const beneficiaries = sqliteTable(
       .on(t.vaultId, t.position)
       .where(sql`${t.isActive} = 1`),
     index("idx_bene_vault_lifecycle").on(t.vaultId, t.isActive, t.lifecycleStatus),
+  ],
+);
+
+export const beneficiaryMessages = sqliteTable(
+  "beneficiary_messages",
+  {
+    id: text("id").primaryKey().notNull(),
+    vaultId: text("vault_id")
+      .notNull()
+      .references(() => vaults.id, { onDelete: "cascade" }),
+    beneficiaryId: text("beneficiary_id")
+      .notNull()
+      .unique()
+      .references(() => beneficiaries.id, { onDelete: "cascade" }),
+    messageCiphertext: blob("message_ciphertext", { mode: "buffer" }).notNull(),
+    messageIv: blob("message_iv", { mode: "buffer" }).notNull(),
+    messageTag: blob("message_tag", { mode: "buffer" }).notNull(),
+    messageKeyVersion: integer("message_key_version").notNull().default(1),
+    encryptionScheme: text("encryption_scheme").notNull().default("aes-256-gcm"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    check("bene_msg_key_version_pos", sql`${t.messageKeyVersion} >= 1`),
+    check("bene_msg_scheme_check", sql`${t.encryptionScheme} = 'aes-256-gcm'`),
+    index("idx_bene_messages_vault").on(t.vaultId),
   ],
 );
 

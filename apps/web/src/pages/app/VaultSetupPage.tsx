@@ -55,10 +55,11 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
   const activeWallet = user?.walletAddress ?? walletAddress;
   const vaultState = useVault(activeWallet, status === "authenticated");
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2>(1);
   const [reservePercent, setReservePercent] = useState(RESERVE_DEFAULT_PERCENT);
   const [intervalDays, setIntervalDays] = useState(INTERVAL_DEFAULT_DAYS);
   const [graceDays, setGraceDays] = useState(GRACE_DEFAULT_DAYS);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [gasEstimate, setGasEstimate] = useState<bigint | null>(null);
   const [preflightOk, setPreflightOk] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -89,8 +90,8 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
 
     const provider = detectMetaMaskProvider();
     if (!provider || !activeWallet) {
-      setValidationError("Connect MetaMask on BNB Smart Chain Testnet (Chain ID 97) to run pre-flight checks.");
-      setStep(3);
+      setValidationError("Connect your wallet on BNB Testnet to run safety checks before creating your vault.");
+      setReviewOpen(true);
       return;
     }
 
@@ -98,7 +99,7 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
       const preflight = await verifyFactoryPreflight(provider, activeWallet);
       if (!preflight.ok) {
         setValidationError(preflight.errorMessage);
-        setStep(3);
+        setReviewOpen(true);
         return;
       }
 
@@ -111,10 +112,10 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
       });
       setGasEstimate(gas);
     } catch {
-      setValidationError("Unable to complete M7 Factory pre-flight verification on Chain 97.");
+      setValidationError("Unable to complete vault safety checks on BNB Testnet.");
     }
 
-    setStep(3);
+    setReviewOpen(true);
   };
 
   const handleCreateVault = async () => {
@@ -242,10 +243,10 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
     txState.stage === "confirming";
 
   return (
-    <AppLayout title="My Vault" currentPath="/app/setup" onNavigate={onNavigate}>
+    <AppLayout title="Create vault" currentPath="/app/setup" onNavigate={onNavigate}>
       <AppPageContainer
-        title={vaultState.vault ? "Your FamilyVault" : "Create your FamilyVault"}
-        subtitle="One dedicated, non-upgradeable vault per owner wallet on BNB Smart Chain Testnet (Chain ID 97)."
+        title={vaultState.vault ? "Your family vault" : "Create your family vault"}
+        subtitle="Set up a private vault that only your wallet controls on BNB Testnet."
       >
         <div className="space-y-6">
           {wrongNetwork && <NetworkMismatchNotice chainId={chainId} onSwitch={() => void switchNetwork()} />}
@@ -255,45 +256,48 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
               <div className="flex items-center gap-2.5 text-[var(--ek-success)]">
                 <CheckCircle2 size={20} aria-hidden="true" />
                 <h3 className="font-display text-[19px] font-semibold text-[var(--ek-ink)]">
-                  Vault registered
+                  Vault ready
                 </h3>
               </div>
               <TransactionReview
-                title="Active vault details"
+                title="Your vault summary"
                 rows={[
+                  { label: "Status", value: vaultState.vault.status === "created" ? "Not active yet" : vaultState.vault.status },
+                  { label: "Protected for family", value: `${(vaultState.vault.reserveBps / 100).toFixed(0)}%` },
+                  { label: "Available to withdraw", value: `${100 - Math.round(vaultState.vault.reserveBps / 100)}%` },
+                  { label: "Network", value: "BNB Testnet" },
+                ]}
+                technicalRows={[
                   { label: "Vault address", value: vaultState.vault.vaultAddress, mono: true },
                   { label: "Factory address", value: vaultState.vault.factoryAddress, mono: true },
-                  { label: "Confidential token", value: vaultState.vault.tokenAddress, mono: true },
-                  { label: "Status", value: vaultState.vault.status },
-                  { label: "Reserve ratio", value: `${(vaultState.vault.reserveBps / 100).toFixed(0)}%` },
+                  { label: "Token address (cUSDCMock)", value: vaultState.vault.tokenAddress, mono: true },
                 ]}
               />
               <div className="flex flex-wrap gap-2.5">
-                <Button size="sm" onClick={() => onNavigate("/app/dashboard")}>
-                  Return to overview
+                <Button size="sm" onClick={() => onNavigate(vaultState.vault?.status === "created" ? "/app/beneficiaries" : "/app/dashboard")}>
+                  {vaultState.vault.status === "created" ? "Next: Add beneficiaries" : "Return to Home"}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => onNavigate("/app/settings")}>
-                  Vault settings
+                  Settings
                 </Button>
               </div>
             </section>
           ) : (
             <section className="rounded-3xl border border-[var(--ek-border)] bg-[var(--ek-surface)] p-6 sm:p-8 space-y-6">
-              <div className="flex items-center gap-3 border-b border-[var(--ek-border)] pb-4 text-[13px] font-medium">
+              <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ek-border)] pb-4 text-[13px] font-medium">
                 {[
-                  { n: 1, label: "Introduction" },
-                  { n: 2, label: "Configure" },
-                  { n: 3, label: "Review & approve" },
+                  { n: 1 as const, label: "1. Protect your family" },
+                  { n: 2 as const, label: "2. Set your check-in schedule" },
                 ].map((s) => (
                   <span
                     key={s.n}
-                    className={`rounded-full px-3 py-1 ${
+                    className={`rounded-full px-3.5 py-1.5 ${
                       step === s.n
                         ? "bg-[var(--ek-primary-soft)] text-[var(--ek-primary)]"
                         : "text-[var(--ek-ink-muted)]"
                     }`}
                   >
-                    {s.n}. {s.label}
+                    {s.label}
                   </span>
                 ))}
               </div>
@@ -301,27 +305,20 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
               {validationError && <InlineError message={validationError} onDismiss={() => setValidationError(null)} />}
 
               {step === 1 && (
-                <div className="space-y-4 max-w-[660px]">
-                  <h3 className="font-display text-[22px] font-semibold text-[var(--ek-ink)]">
-                    Deploy an isolated vault owned solely by your wallet
-                  </h3>
-                  <p className="text-[15px] leading-[1.7] text-[var(--ek-ink-secondary)]">
-                    The M7 VaultFactory deploys a dedicated, non-upgradeable FamilyVault contract enforcing a
-                    confidential cUSDCMock reserve split, encrypted beneficiary shares, and a 900-second expiry cap on
-                    relayed check-in signatures.
-                  </p>
-                  <WalletApprovalNotice text="No transaction is sent until you review the parameters and explicitly click Create FamilyVault in MetaMask." />
-                  <Button onClick={() => setStep(2)}>
-                    Configure vault <ArrowRight size={16} aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
+                <div className="space-y-5 max-w-[600px]">
+                  <div>
+                    <h3 className="font-display text-[21px] font-semibold text-[var(--ek-ink)]">
+                      Protect your family
+                    </h3>
+                    <p className="mt-2 text-[14.5px] leading-[1.68] text-[var(--ek-ink-secondary)]">
+                      Your vault sets aside a protected share of future deposits for the people you choose. You keep
+                      control while you check in regularly, and you can withdraw the remaining available share anytime.
+                    </p>
+                  </div>
 
-              {step === 2 && (
-                <div className="space-y-5 max-w-[540px]">
-                  <label className="block">
+                  <label className="block rounded-2xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-4">
                     <span className="text-[13.5px] font-semibold text-[var(--ek-ink)]">
-                      Protected reserve percentage ({RESERVE_MIN_PERCENT}%–{RESERVE_MAX_PERCENT}%)
+                      Protected for family ({RESERVE_MIN_PERCENT}%–{RESERVE_MAX_PERCENT}%)
                     </span>
                     <input
                       type="number"
@@ -329,92 +326,124 @@ export function VaultSetupPage({ onNavigate }: VaultSetupPageProps) {
                       max={RESERVE_MAX_PERCENT}
                       value={reservePercent}
                       onChange={(e) => setReservePercent(Number(e.target.value))}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-bg)] px-3.5 py-2.5 font-mono-tech text-[14px] text-[var(--ek-ink)]"
+                      className="mt-2 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-surface)] px-3.5 py-2.5 font-mono-tech text-[14px] text-[var(--ek-ink)]"
                     />
-                    <span className="mt-1 block text-[12px] text-[var(--ek-ink-muted)]">
-                      Default 70%. Future deposits split {reservePercent}% Protected / {100 - reservePercent}% Available.
+                    <span className="mt-2 block text-[12.5px] text-[var(--ek-ink-muted)]">
+                      Recommended default: {RESERVE_DEFAULT_PERCENT}%. For every 100 you deposit,{" "}
+                      <strong>{reservePercent}</strong> is protected for your family and{" "}
+                      <strong>{100 - reservePercent}</strong> stays available to withdraw.
                     </span>
                   </label>
 
-                  <label className="block">
-                    <span className="text-[13.5px] font-semibold text-[var(--ek-ink)]">
-                      Check-in interval ({INTERVAL_MIN_DAYS}–{INTERVAL_MAX_DAYS} days)
-                    </span>
-                    <input
-                      type="number"
-                      min={INTERVAL_MIN_DAYS}
-                      max={INTERVAL_MAX_DAYS}
-                      value={intervalDays}
-                      onChange={(e) => setIntervalDays(Number(e.target.value))}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-bg)] px-3.5 py-2.5 font-mono-tech text-[14px] text-[var(--ek-ink)]"
-                    />
-                  </label>
+                  <p className="text-[12.5px] text-[var(--ek-ink-muted)]">
+                    Testnet mode — mock assets have no real monetary value.
+                  </p>
 
-                  <label className="block">
-                    <span className="text-[13.5px] font-semibold text-[var(--ek-ink)]">
-                      Grace period ({GRACE_MIN_DAYS}–{GRACE_MAX_DAYS} days)
-                    </span>
-                    <input
-                      type="number"
-                      min={GRACE_MIN_DAYS}
-                      max={GRACE_MAX_DAYS}
-                      value={graceDays}
-                      onChange={(e) => setGraceDays(Number(e.target.value))}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-bg)] px-3.5 py-2.5 font-mono-tech text-[14px] text-[var(--ek-ink)]"
-                    />
-                  </label>
+                  <Button onClick={() => setStep(2)}>
+                    Continue to schedule <ArrowRight size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
 
-                  <div className="flex flex-wrap gap-2.5 pt-2">
+              {step === 2 && !reviewOpen && (
+                <div className="space-y-5 max-w-[600px]">
+                  <div>
+                    <h3 className="font-display text-[21px] font-semibold text-[var(--ek-ink)]">
+                      Set your check-in schedule
+                    </h3>
+                    <p className="mt-2 text-[14.5px] leading-[1.68] text-[var(--ek-ink-secondary)]">
+                      Checking in resets your timer and confirms you are still managing your vault. If you miss your
+                      regular check-in date, you still have a grace period before your vault becomes eligible for
+                      release to your beneficiaries. Succession is triggered by inactivity — it does not automatically
+                      verify death.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="block rounded-2xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-4">
+                      <span className="text-[13.5px] font-semibold text-[var(--ek-ink)]">
+                        Check-in interval ({INTERVAL_MIN_DAYS}–{INTERVAL_MAX_DAYS} days)
+                      </span>
+                      <input
+                        type="number"
+                        min={INTERVAL_MIN_DAYS}
+                        max={INTERVAL_MAX_DAYS}
+                        value={intervalDays}
+                        onChange={(e) => setIntervalDays(Number(e.target.value))}
+                        className="mt-2 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-surface)] px-3.5 py-2.5 font-mono-tech text-[14px] text-[var(--ek-ink)]"
+                      />
+                      <span className="mt-1.5 block text-[12px] text-[var(--ek-ink-muted)]">
+                        Default: {INTERVAL_DEFAULT_DAYS} days.
+                      </span>
+                    </label>
+
+                    <label className="block rounded-2xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-4">
+                      <span className="text-[13.5px] font-semibold text-[var(--ek-ink)]">
+                        Grace period ({GRACE_MIN_DAYS}–{GRACE_MAX_DAYS} days)
+                      </span>
+                      <input
+                        type="number"
+                        min={GRACE_MIN_DAYS}
+                        max={GRACE_MAX_DAYS}
+                        value={graceDays}
+                        onChange={(e) => setGraceDays(Number(e.target.value))}
+                        className="mt-2 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-surface)] px-3.5 py-2.5 font-mono-tech text-[14px] text-[var(--ek-ink)]"
+                      />
+                      <span className="mt-1.5 block text-[12px] text-[var(--ek-ink-muted)]">
+                        Default: {GRACE_DEFAULT_DAYS} days of extra time.
+                      </span>
+                    </label>
+                  </div>
+
+                  <WalletApprovalNotice text="No transaction is sent until you review the summary and approve it in your wallet." />
+
+                  <div className="flex flex-wrap gap-2.5 pt-1">
                     <Button variant="secondary" onClick={() => setStep(1)}>
                       <ArrowLeft size={15} aria-hidden="true" /> Back
                     </Button>
                     <Button onClick={() => void validateAndReview()}>
-                      Review transaction <ArrowRight size={16} aria-hidden="true" />
+                      Review &amp; create <ArrowRight size={16} aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
               )}
 
-              {step === 3 && (
+              {step === 2 && reviewOpen && (
                 <div className="space-y-5">
                   <TransactionReview
-                    title={`VaultFactory.${preparedReview?.functionName ?? "createVault"} transaction summary`}
+                    title="Review your new family vault"
                     rows={[
+                      { label: "Action", value: "Create your family vault" },
+                      { label: "Network", value: "BNB Testnet" },
+                      { label: "Protected for family", value: `${reservePercent}% (${100 - reservePercent}% available)` },
+                      { label: "Check-in schedule", value: `Every ${intervalDays} days · ${graceDays}-day grace period` },
+                      { label: "Safety check", value: preflightOk ? "Passed" : "Check required" },
+                      { label: "Estimated network fee", value: gasEstimate !== null ? `${gasEstimate.toLocaleString()} gas units` : "Unavailable" },
+                    ]}
+                    technicalRows={[
                       { label: "Owner wallet", value: activeWallet || "Not connected", mono: true },
-                      { label: "Network", value: "BNB Smart Chain Testnet (Chain ID 97)" },
-                      { label: "M7 VaultFactory", value: CURRENT_VAULT_FACTORY_ADDRESS, mono: true },
+                      { label: "Vault creator contract", value: CURRENT_VAULT_FACTORY_ADDRESS, mono: true },
                       { label: "Function", value: preparedReview?.functionName ?? "Unavailable", mono: true },
                       { label: "Selector", value: preparedReview?.selector ?? "Unavailable", mono: true },
-                      { label: "Value", value: "0 wei", mono: true },
-                      { label: "Confidential token (cUSDCMock)", value: CUSDC_MOCK_ADDRESS, mono: true },
-                      { label: "Pre-flight status", value: preflightOk ? "Verified" : "Verification required" },
-                      { label: "Reserve ratio", value: `${reservePercent}% (${reservePercent * 100} BPS)` },
-                      { label: "Check-in interval", value: `${intervalDays} days` },
-                      { label: "Grace period", value: `${graceDays} days` },
+                      { label: "Token (cUSDCMock)", value: CUSDC_MOCK_ADDRESS, mono: true },
                       { label: "Calldata", value: preparedReview?.data ?? "Unavailable", mono: true },
-                      {
-                        label: "Estimated gas",
-                        value: gasEstimate !== null ? gasEstimate.toLocaleString() : "Unavailable",
-                        mono: true,
-                      },
+                      { label: "Value", value: "0 wei", mono: true },
                     ]}
                   />
 
-                  <WalletApprovalNotice
-                    text={`Clicking Create FamilyVault will prompt MetaMask to review and sign the exact ${preparedReview?.functionName ?? "vault creation"} transaction. Everkeep never signs silently.`}
-                  />
+                  <WalletApprovalNotice text="Clicking Create family vault will ask your wallet to approve one transaction. No funds are moved yet." />
 
                   <TransactionStatusBanner tx={txState} />
 
                   <div className="flex flex-wrap gap-2.5">
-                    <Button variant="secondary" onClick={() => setStep(2)} disabled={txBusy}>
-                      <ArrowLeft size={15} aria-hidden="true" /> Edit settings
+                    <Button variant="secondary" onClick={() => setReviewOpen(false)} disabled={txBusy}>
+                      <ArrowLeft size={15} aria-hidden="true" /> Edit schedule
                     </Button>
                     <Button
                       onClick={() => void handleCreateVault()}
                       disabled={!preflightOk || wrongNetwork || txBusy}
                     >
-                      Create FamilyVault
+                      Create family vault
                     </Button>
                   </div>
                 </div>

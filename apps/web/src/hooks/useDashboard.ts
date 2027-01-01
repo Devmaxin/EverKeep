@@ -16,6 +16,8 @@ export interface UseDashboardResult extends UseVaultResult {
   activity: ActivityRow[];
   checkInSummary: CheckInSummary;
   detailsLoading: boolean;
+  beneficiariesError: boolean;
+  activityError: boolean;
 }
 
 export function useDashboard(ownerAddress: string | null, enabled: boolean): UseDashboardResult {
@@ -24,6 +26,8 @@ export function useDashboard(ownerAddress: string | null, enabled: boolean): Use
   const [beneficiaries, setBeneficiaries] = useState<DashboardBeneficiary[]>([]);
   const [activity, setActivity] = useState<ActivityRow[]>([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [beneficiariesError, setBeneficiariesError] = useState(false);
+  const [activityError, setActivityError] = useState(false);
   const reqIdRef = useRef(0);
 
   useEffect(() => {
@@ -32,11 +36,19 @@ export function useDashboard(ownerAddress: string | null, enabled: boolean): Use
       setBeneficiaries([]);
       setActivity([]);
       setDetailsLoading(false);
+      setBeneficiariesError(false);
+      setActivityError(false);
       return;
     }
 
     const controller = new AbortController();
     const currentReq = ++reqIdRef.current;
+    // Immediately clear previous vault's derived details so they never flash across account switches.
+    setReadiness(null);
+    setBeneficiaries([]);
+    setActivity([]);
+    setBeneficiariesError(false);
+    setActivityError(false);
     setDetailsLoading(true);
 
     Promise.allSettled([
@@ -50,12 +62,20 @@ export function useDashboard(ownerAddress: string | null, enabled: boolean): Use
       if (readyRes.status === "fulfilled") setReadiness(readyRes.value);
       else setReadiness(null);
 
-      if (beneRes.status === "fulfilled") setBeneficiaries(beneRes.value);
-      else setBeneficiaries([]);
+      if (beneRes.status === "fulfilled") {
+        setBeneficiaries(beneRes.value);
+        setBeneficiariesError(false);
+      } else {
+        setBeneficiaries([]);
+        setBeneficiariesError(true);
+      }
 
+      const txFailed = txRes.status === "rejected";
+      const ciFailed = ciRes.status === "rejected";
       const txs = txRes.status === "fulfilled" ? txRes.value : [];
       const cis = ciRes.status === "fulfilled" ? ciRes.value : [];
       setActivity(mergeRecentActivity(txs, cis));
+      setActivityError(txFailed || ciFailed);
       setDetailsLoading(false);
     });
 
@@ -76,5 +96,7 @@ export function useDashboard(ownerAddress: string | null, enabled: boolean): Use
     activity,
     checkInSummary,
     detailsLoading,
+    beneficiariesError,
+    activityError,
   };
 }

@@ -191,7 +191,8 @@ test("deriveCheckInSummary distinguishes grace_active and succession_eligible wi
     intervalSeconds: 14 * 86_400,
     graceSeconds: 7 * 86_400,
     lastCheckInAt: 1000,
-    deadlineAt: 1000 + 14 * 86_400,
+    // Matches FamilyVault.deadline() = lastCheckIn + intervalSeconds + graceSeconds
+    deadlineAt: 1000 + 14 * 86_400 + 7 * 86_400,
     onchainNonce: "0",
     depositsPaused: false,
     withdrawalsPaused: false,
@@ -200,15 +201,13 @@ test("deriveCheckInSummary distinguishes grace_active and succession_eligible wi
     createdBlock: 1,
     lastSyncedBlock: 2,
   };
+  const regularDueAt = baseVault.deadlineAt - baseVault.graceSeconds;
 
-  assert.equal(deriveCheckInSummary(baseVault, baseVault.deadlineAt + 10).state, "grace_active");
-  assert.equal(
-    deriveCheckInSummary(baseVault, baseVault.deadlineAt + baseVault.graceSeconds + 10).state,
-    "succession_eligible",
-  );
+  assert.equal(deriveCheckInSummary(baseVault, regularDueAt + 10).state, "grace_active");
+  assert.equal(deriveCheckInSummary(baseVault, baseVault.deadlineAt + 10).state, "succession_eligible");
   // Pausing succession alone marks paused state accurately in summary.
   assert.equal(
-    deriveCheckInSummary({ ...baseVault, successionPaused: true }, baseVault.deadlineAt + 10).state,
+    deriveCheckInSummary({ ...baseVault, successionPaused: true }, regularDueAt + 10).state,
     "paused",
   );
 });

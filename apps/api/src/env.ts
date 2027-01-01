@@ -38,6 +38,9 @@ export interface Env {
   CURRENT_HMAC_KEY_VERSION?: string;
   EMAIL_ENCRYPTION_KEY_V1?: string;
   EMAIL_ENCRYPTION_KEY_V2?: string;
+  CURRENT_MESSAGE_KEY_VERSION?: string;
+  MESSAGE_ENCRYPTION_KEY_V1?: string;
+  MESSAGE_ENCRYPTION_KEY_V2?: string;
   VERIF_TOKEN_ENC_KEY_V1?: string;
   VERIF_TOKEN_ENC_KEY_V2?: string;
   EMAIL_HMAC_KEY_V1?: string;

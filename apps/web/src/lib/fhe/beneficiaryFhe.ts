@@ -1,5 +1,5 @@
 import { BrowserProvider } from "ethers";
-import { ZamaSDK } from "@zama-fhe/sdk";
+import { MemoryStorage, ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet } from "@zama-fhe/sdk/chains";
 import { createConfig } from "@zama-fhe/sdk/ethers";
 import { web } from "@zama-fhe/sdk/web";
@@ -36,20 +36,227 @@ let cached: CachedClient | null = null;
 let initPromise: Promise<ZamaSDK> | null = null;
 let initKey: string | null = null;
 
-/**
- * Invalidates the cached ZamaSDK client singleton.
- * Must be called immediately on wallet account change, chain change, or disconnect.
- */
-export function invalidateFheClient(): void {
-  cached = null;
-  initPromise = null;
-  initKey = null;
+export const LEGACY_CREDENTIAL_DB_NAME = "CredentialStore";
+export const LEGACY_CREDENTIAL_STORE_NAME = "credentials";
+const LEGACY_ZAMA_KEY_PREFIXES = [
+  "keypair:",
+  "permits:",
+  "permits-index:",
+  "zama:decrypt:",
+] as const;
+
+export function isLegacyZamaCredentialKey(key: unknown): key is string {
+  return (
+    typeof key === "string" &&
+    LEGACY_ZAMA_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))
+  );
 }
 
 /**
- * Initializes (or reuses) a ZamaSDK instance strictly bound to BSC Testnet (Chain ID 97)
- * and the active owner account. Prevents concurrent duplicate initializations and avoids
- * stale reuse across account/chain changes.
+ * Removes legacy @zama-fhe/sdk CredentialStore entries created before Everkeep
+ * switched to memory-only storage. Deletes only Zama SDK keys inside the
+ * CredentialStore/credentials object store; never removes unrelated databases
+ * or application keys. Safe no-op in non-browser environments.
+ */
+export async function clearLegacyCredentialStore(
+  idbFactory?: IDBFactory | null,
+): Promise<number> {
+  const idb =
+    idbFactory !== undefined
+      ? idbFactory
+      : typeof globalThis !== "undefined" && "indexedDB" in globalThis
+        ? globalThis.indexedDB
+        : null;
+  if (!idb || typeof idb.open !== "function") {
+    return 0;
+  }
+
+  // Avoid creating an empty CredentialStore database if it does not already exist.
+  if (typeof idb.databases === "function") {
+    try {
+      const existing = await idb.databases();
+      const hasLegacyDb = existing.some((db) => db?.name === LEGACY_CREDENTIAL_DB_NAME);
+      if (!hasLegacyDb) return 0;
+    } catch {
+      // Fall through to open() check if databases() is unsupported or blocked.
+    }
+  }
+
+  return new Promise<number>((resolve) => {
+    let settled = false;
+    const finish = (count: number) => {
+      if (!settled) {
+        settled = true;
+        resolve(count);
+      }
+    };
+
+    let createdNew = false;
+    let request: IDBOpenDBRequest;
+    try {
+      request = idb.open(LEGACY_CREDENTIAL_DB_NAME);
+    } catch {
+      finish(0);
+      return;
+    }
+
+    request.onupgradeneeded = () => {
+      // Database did not exist yet — abort so we never create a spurious store.
+      createdNew = true;
+      try {
+        request.transaction?.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+    };
+
+    request.onerror = () => {
+      finish(0);
+    };
+
+    request.onblocked = () => {
+      finish(0);
+    };
+
+    request.onsuccess = () => {
+      if (createdNew) {
+        finish(0);
+        return;
+      }
+      const db = request.result;
+      try {
+        if (!db.objectStoreNames.contains(LEGACY_CREDENTIAL_STORE_NAME)) {
+          db.close();
+          finish(0);
+          return;
+        }
+        const tx = db.transaction(LEGACY_CREDENTIAL_STORE_NAME, "readwrite");
+        const store = tx.objectStore(LEGACY_CREDENTIAL_STORE_NAME);
+        let removed = 0;
+
+        tx.oncomplete = () => {
+          db.close();
+          finish(removed);
+        };
+        tx.onerror = () => {
+          db.close();
+          finish(0);
+        };
+        tx.onabort = () => {
+          db.close();
+          finish(0);
+        };
+
+        if (typeof store.getAllKeys === "function") {
+          const keysReq = store.getAllKeys();
+          keysReq.onsuccess = () => {
+            const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+            for (const key of keys) {
+              if (isLegacyZamaCredentialKey(key)) {
+                store.delete(key);
+                removed += 1;
+              }
+            }
+          };
+          keysReq.onerror = () => {
+            // Transaction error/complete handler will finish cleanly.
+          };
+        } else {
+          const cursorReq = store.openCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (!cursor) return;
+            if (isLegacyZamaCredentialKey(cursor.key)) {
+              cursor.delete();
+              removed += 1;
+            }
+            cursor.continue();
+          };
+        }
+      } catch {
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors.
+        }
+        finish(0);
+      }
+    };
+  });
+}
+
+function buildMemoryOnlyZamaSdk(ethereum: EthereumProvider): ZamaSDK {
+  const provider = new BrowserProvider(ethereum as never);
+  const storage = new MemoryStorage();
+  const permitStorage = new MemoryStorage();
+  const config = createConfig({
+    chains: [bscTestnet],
+    ethereum: ethereum as never,
+    provider,
+    storage,
+    permitStorage,
+    relayers: {
+      [bscTestnet.id]: web({ offloadEncrypt: "auto" }),
+    },
+  });
+  return new ZamaSDK(config);
+}
+
+/**
+ * Invalidates the cached ZamaSDK client singleton and disposes it if present.
+ * Must be called immediately on wallet account change, chain change, or disconnect.
+ */
+export function invalidateFheClient(): void {
+  const prev = cached?.sdk;
+  cached = null;
+  initPromise = null;
+  initKey = null;
+  try {
+    prev?.dispose?.();
+  } catch {
+    // Ignore disposal errors during invalidation.
+  }
+}
+
+/**
+ * Creates a brand-new, non-cached ZamaSDK instance backed exclusively by fresh
+ * MemoryStorage instances for both `storage` and `permitStorage`.
+ *
+ * Every explicit user decryption must use a fresh client so no previously
+ * cached plaintext values, TKMS transport keypairs, or EIP-712 permits can
+ * ever bypass wallet authorization or the Zama relayer.
+ */
+export async function createFreshDecryptionClient(
+  ethereum: EthereumProvider,
+  ownerAddress: string,
+): Promise<ZamaSDK> {
+  const normalizedOwner = ownerAddress.trim().toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(normalizedOwner)) {
+    throw new Error("A valid owner wallet address is required to initialize Zama FHE.");
+  }
+
+  const chainRaw = await ethereum.request({ method: "eth_chainId" });
+  const chainId = parseChainId(chainRaw);
+  if (chainId !== BSC_TESTNET_CHAIN_ID) {
+    invalidateFheClient();
+    throw new Error("Switch MetaMask to BNB Smart Chain Testnet (Chain ID 97) before using Zama FHE.");
+  }
+
+  await clearLegacyCredentialStore();
+
+  try {
+    return buildMemoryOnlyZamaSdk(ethereum);
+  } catch (err) {
+    throw err instanceof Error
+      ? new Error(`Zama FHE SDK initialization failed: ${err.message}`)
+      : new Error("Zama FHE SDK initialization failed.");
+  }
+}
+
+/**
+ * Initializes (or reuses) a memory-only ZamaSDK instance strictly bound to
+ * BSC Testnet (Chain ID 97) and the active owner account for encryption and
+ * public-validity-proof operations.
  */
 export async function getBeneficiaryFheClient(
   ethereum: EthereumProvider,
@@ -79,16 +286,8 @@ export async function getBeneficiaryFheClient(
   invalidateFheClient();
   initKey = nextKey;
   initPromise = (async () => {
-    const provider = new BrowserProvider(ethereum as never);
-    const config = createConfig({
-      chains: [bscTestnet],
-      ethereum: ethereum as never,
-      provider,
-      relayers: {
-        [bscTestnet.id]: web({ offloadEncrypt: "auto" }),
-      },
-    });
-    const sdk = new ZamaSDK(config);
+    await clearLegacyCredentialStore();
+    const sdk = buildMemoryOnlyZamaSdk(ethereum);
     cached = { sdk, chainId, ownerAddress: normalizedOwner };
     return sdk;
   })();

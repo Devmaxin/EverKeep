@@ -8,12 +8,15 @@ export type CheckInDerivedState =
   | "grace_active"
   | "succession_eligible"
   | "paused"
+  | "not_started"
+  | "executed"
   | "unavailable";
 
 export interface CheckInSummary {
   state: CheckInDerivedState;
   label: string;
   lastCheckInAt: number | null;
+  regularDueAt: number | null;
   deadlineAt: number | null;
   graceEndsAt: number | null;
   remainingSeconds: number | null;
@@ -30,7 +33,8 @@ export interface ActivityRow {
   confirmations: number | null;
 }
 
-const APPROACHING_WINDOW_SECONDS = 72 * 3600; // 72 hours before deadline
+const APPROACHING_WINDOW_SECONDS = 72 * 3600; // 72 hours before regular due
+const DUE_WINDOW_SECONDS = 24 * 3600; // final 24 hours before regular due
 
 export function getTimeGreeting(date: Date = new Date()): string {
   const hour = date.getHours();
@@ -39,9 +43,21 @@ export function getTimeGreeting(date: Date = new Date()): string {
   return "Good evening";
 }
 
+function isValidUnixSeconds(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
 /**
- * Derives check-in status strictly from real vault settings and timestamps.
- * Never invents deadlines when backend fields are unavailable.
+ * Derives check-in status strictly from authoritative contract fields (Unix seconds).
+ *
+ * Matches FamilyVault.sol:
+ *   deadline() = lastCheckIn + intervalSeconds + graceSeconds
+ *
+ * Therefore:
+ *   graceEndsAt  = vault.deadlineAt
+ *   regularDueAt = vault.deadlineAt - graceSeconds
+ *
+ * Never adds graceSeconds a second time and never fabricates missing deadlines.
  */
 export function deriveCheckInSummary(
   vault: VaultRecord | null,
@@ -52,8 +68,42 @@ export function deriveCheckInSummary(
       state: "unavailable",
       label: "Status unavailable",
       lastCheckInAt: null,
+      regularDueAt: null,
       deadlineAt: null,
       graceEndsAt: null,
+      remainingSeconds: null,
+    };
+  }
+
+  const graceSeconds =
+    typeof vault.graceSeconds === "number" && Number.isFinite(vault.graceSeconds) && vault.graceSeconds >= 0
+      ? vault.graceSeconds
+      : null;
+  const validDeadline = isValidUnixSeconds(vault.deadlineAt) ? vault.deadlineAt : null;
+  const hasAuthoritativeDeadline = validDeadline !== null && graceSeconds !== null;
+  const graceEndsAt = hasAuthoritativeDeadline ? validDeadline : null;
+  const regularDueAt = hasAuthoritativeDeadline ? validDeadline - graceSeconds : null;
+
+  if (vault.status === "executed") {
+    return {
+      state: "executed",
+      label: "Completed",
+      lastCheckInAt: vault.lastCheckInAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
+      graceEndsAt,
+      remainingSeconds: null,
+    };
+  }
+
+  if (vault.status === "created") {
+    return {
+      state: "not_started",
+      label: "Not started",
+      lastCheckInAt: vault.lastCheckInAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
+      graceEndsAt,
       remainingSeconds: null,
     };
   }
@@ -61,83 +111,97 @@ export function deriveCheckInSummary(
   if (vault.successionPaused || vault.status === "paused") {
     return {
       state: "paused",
-      label: "Vault paused",
+      label: "Paused",
       lastCheckInAt: vault.lastCheckInAt,
+      regularDueAt,
       deadlineAt: vault.deadlineAt,
-      graceEndsAt:
-        vault.deadlineAt !== null && vault.graceSeconds > 0
-          ? vault.deadlineAt + vault.graceSeconds
-          : null,
-      remainingSeconds: vault.deadlineAt !== null ? vault.deadlineAt - nowSec : null,
+      graceEndsAt,
+      remainingSeconds: regularDueAt !== null ? regularDueAt - nowSec : null,
     };
   }
 
-  if (vault.deadlineAt === null || vault.status !== "active") {
+  if (vault.status !== "active" || !hasAuthoritativeDeadline || regularDueAt === null || graceEndsAt === null) {
     return {
       state: "unavailable",
-      label: vault.status === "executed" ? "Succession executed" : "Status unavailable",
+      label: "Status unavailable",
       lastCheckInAt: vault.lastCheckInAt,
-      deadlineAt: vault.deadlineAt,
+      regularDueAt: null,
+      deadlineAt: null,
       graceEndsAt: null,
       remainingSeconds: null,
     };
   }
 
-  const deadlineAt = vault.deadlineAt;
-  const graceEndsAt = deadlineAt + Math.max(0, vault.graceSeconds);
-  const remainingSeconds = deadlineAt - nowSec;
+  if (!Number.isFinite(nowSec) || nowSec < 0) {
+    return {
+      state: "unavailable",
+      label: "Status unavailable",
+      lastCheckInAt: vault.lastCheckInAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
+      graceEndsAt,
+      remainingSeconds: null,
+    };
+  }
 
-  if (nowSec > graceEndsAt) {
+  if (nowSec >= graceEndsAt) {
     return {
       state: "succession_eligible",
       label: "Succession eligible",
       lastCheckInAt: vault.lastCheckInAt,
-      deadlineAt,
-      graceEndsAt,
-      remainingSeconds,
-    };
-  }
-
-  if (nowSec > deadlineAt) {
-    return {
-      state: "grace_active",
-      label: "Grace period active",
-      lastCheckInAt: vault.lastCheckInAt,
-      deadlineAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
       graceEndsAt,
       remainingSeconds: graceEndsAt - nowSec,
     };
   }
 
-  if (remainingSeconds <= 0) {
+  if (nowSec > regularDueAt) {
     return {
-      state: "due",
-      label: "Check-in due",
+      state: "grace_active",
+      label: "Grace period",
       lastCheckInAt: vault.lastCheckInAt,
-      deadlineAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
       graceEndsAt,
-      remainingSeconds: 0,
+      remainingSeconds: graceEndsAt - nowSec,
     };
   }
 
-  if (remainingSeconds <= APPROACHING_WINDOW_SECONDS) {
+  const remainingUntilDue = regularDueAt - nowSec;
+
+  if (remainingUntilDue <= DUE_WINDOW_SECONDS) {
+    return {
+      state: "due",
+      label: "Due today",
+      lastCheckInAt: vault.lastCheckInAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
+      graceEndsAt,
+      remainingSeconds: remainingUntilDue,
+    };
+  }
+
+  if (remainingUntilDue <= APPROACHING_WINDOW_SECONDS) {
     return {
       state: "approaching",
-      label: "Check-in approaching",
+      label: "Due soon",
       lastCheckInAt: vault.lastCheckInAt,
-      deadlineAt,
+      regularDueAt,
+      deadlineAt: vault.deadlineAt,
       graceEndsAt,
-      remainingSeconds,
+      remainingSeconds: remainingUntilDue,
     };
   }
 
   return {
     state: "current",
-    label: "Check-in current",
+    label: "All good",
     lastCheckInAt: vault.lastCheckInAt,
-    deadlineAt,
+    regularDueAt,
+    deadlineAt: vault.deadlineAt,
     graceEndsAt,
-    remainingSeconds,
+    remainingSeconds: remainingUntilDue,
   };
 }
 

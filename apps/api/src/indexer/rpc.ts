@@ -318,6 +318,20 @@ export class BscTestnetRpcClient {
   }
 
   /**
+   * Lightweight authoritative read of `FamilyVault.status()` on Chain 97.
+   * Rejects any status outside `0..2` (`created | active | executed`).
+   */
+  async readFamilyVaultStatus(
+    vaultAddress: string,
+    blockTag = "latest",
+  ): Promise<"created" | "active" | "executed"> {
+    const statusRaw = decodeUintWord(await this.ethCall(vaultAddress, selector("status()"), blockTag), 0);
+    const statusMap = ["created", "active", "executed"] as const;
+    if (statusRaw < 0n || statusRaw > 2n) throw new Error("Invalid FamilyVault status enum");
+    return statusMap[Number(statusRaw)];
+  }
+
+  /**
    * Concrete `FamilyVault` ABI sync reads (11 required calls, NO redundant beneficiaryCount(),
    * NO Multicall assumed). Combined with eth_blockNumber + eth_getBlockByNumber = 13 required calls.
    * Optional `deadline()` / `pendingExists()` bring the maximum to 15 calls.

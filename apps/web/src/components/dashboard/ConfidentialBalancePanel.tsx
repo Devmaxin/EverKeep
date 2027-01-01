@@ -6,9 +6,16 @@ import type { UseConfidentialBalanceResult } from "../../hooks/useConfidentialBa
 interface ConfidentialBalancePanelProps {
   balance: UseConfidentialBalanceResult;
   reserveBps: number | null;
+  onNavigate?: (path: string) => void;
+  fundingEnabled?: boolean;
 }
 
-export function ConfidentialBalancePanel({ balance, reserveBps }: ConfidentialBalancePanelProps) {
+export function ConfidentialBalancePanel({
+  balance,
+  reserveBps,
+  onNavigate,
+  fundingEnabled = true,
+}: ConfidentialBalancePanelProps) {
   const { status, hidden, totalDisplay, protectedDisplay, availableDisplay, errorMessage, canDecrypt, toggleVisibility, decrypt } =
     balance;
 
@@ -47,9 +54,11 @@ export function ConfidentialBalancePanel({ balance, reserveBps }: ConfidentialBa
           </span>
           <div>
             <h3 className="font-display text-[17px] font-semibold text-[var(--ek-ink)]">
-              Confidential balance
+              Protected balance
             </h3>
-            <p className="text-[12.5px] text-[var(--ek-ink-muted)]">{reserveLabel}</p>
+            <p className="text-[12.5px] text-[var(--ek-ink-muted)]">
+              Vault dollars (testnet) · {reserveLabel}
+            </p>
           </div>
         </div>
 
@@ -74,7 +83,7 @@ export function ConfidentialBalancePanel({ balance, reserveBps }: ConfidentialBa
       <div className="mt-6">
         {status === "decrypting" ? (
           <div className="py-3">
-            <LoadingSpinner label="Decrypting client-side with Zama FHE..." />
+            <LoadingSpinner label="Decrypting your balance privately in your browser..." />
           </div>
         ) : (
           <div>
@@ -83,13 +92,13 @@ export function ConfidentialBalancePanel({ balance, reserveBps }: ConfidentialBa
             </p>
             <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[var(--ek-border)] pt-4 sm:grid-cols-2">
               <div>
-                <p className="text-[12px] text-[var(--ek-ink-muted)]">Protected bucket</p>
+                <p className="text-[12px] text-[var(--ek-ink-muted)]">Protected for family</p>
                 <p className="mt-1 font-mono-tech text-[14px] font-medium text-[var(--ek-ink)]">
                   {status === "unavailable" ? "Unavailable" : protectedDisplay}
                 </p>
               </div>
               <div>
-                <p className="text-[12px] text-[var(--ek-ink-muted)]">Available bucket</p>
+                <p className="text-[12px] text-[var(--ek-ink-muted)]">Available to withdraw</p>
                 <p className="mt-1 font-mono-tech text-[14px] font-medium text-[var(--ek-ink)]">
                   {status === "unavailable" ? "Unavailable" : availableDisplay}
                 </p>
@@ -103,9 +112,8 @@ export function ConfidentialBalancePanel({ balance, reserveBps }: ConfidentialBa
         <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-3.5 text-[13px] leading-relaxed text-[var(--ek-ink-secondary)]">
           <ShieldAlert size={16} className="mt-0.5 shrink-0 text-[var(--ek-ink-muted)]" aria-hidden="true" />
           <p>
-            Client-side balance decryption requires installing and configuring the Zama FHE browser SDK inside{" "}
-            <code className="font-mono-tech text-[12px]">apps/web</code>. Plaintext balances are never requested from
-            or sent to the backend.
+            Private balance viewing isn&apos;t available right now. Your balances remain privately encrypted and are
+            never sent to the backend.
           </p>
         </div>
       )}
@@ -123,6 +131,22 @@ export function ConfidentialBalancePanel({ balance, reserveBps }: ConfidentialBa
           )}
         </div>
       )}
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ek-border)] pt-4">
+        <p className="text-[12px] text-[var(--ek-ink-muted)]">
+          Testnet mode — mock assets have no real monetary value.
+        </p>
+        {onNavigate && fundingEnabled && (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => onNavigate("/app/deposit")}>
+              Add funds
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onNavigate("/app/withdraw")}>
+              Withdraw
+            </Button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

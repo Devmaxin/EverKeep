@@ -9,10 +9,13 @@ import {
   WalletApprovalNotice,
 } from "./TransactionUI";
 import {
+  bpsToPercentString,
   encodeConfirmBeneficiariesCalldata,
   encodeProposeBeneficiariesCalldata,
   parseBeneficiariesConfirmedReceipt,
   parseBeneficiariesProposedReceipt,
+  percentToBps,
+  splitEvenlyBps,
   validateBeneficiaryAllocations,
   WRITE_SELECTORS,
 } from "../../lib/contracts/abiEncoding";
@@ -66,8 +69,9 @@ export function BeneficiaryAllocationPanel({
   onSwitchNetwork,
   onConfirmed,
 }: BeneficiaryAllocationPanelProps) {
-  // Plaintext BPS values live strictly in React component memory — never persisted or sent to backend.
-  const [bpsById, setBpsById] = useState<Record<string, string>>({});
+  // Plaintext percentage values live strictly in React component memory — never persisted or sent to backend.
+  const [percentById, setPercentById] = useState<Record<string, string>>({});
+  const [evenSplitCount, setEvenSplitCount] = useState<number | null>(null);
   const [pendingState, setPendingState] = useState<PendingProposalOnchainState | null>(null);
   const [loadingPending, setLoadingPending] = useState(false);
 
@@ -158,16 +162,43 @@ export function BeneficiaryAllocationPanel({
     }
   }, [chainId, refreshOnchainPending]);
 
-  const totalBps = useMemo(() => {
+  const { totalBps, hasInvalidPercent, hasMissingPercent } = useMemo(() => {
     let sum = 0;
+    let invalid = false;
+    let missing = false;
     for (const b of beneficiaries) {
-      const raw = (bpsById[b.id] ?? "").trim();
-      if (/^\d+$/.test(raw)) sum += Number(raw);
+      const raw = (percentById[b.id] ?? "").trim();
+      if (!raw) {
+        missing = true;
+        continue;
+      }
+      const bps = percentToBps(raw);
+      if (bps === null) {
+        invalid = true;
+      } else {
+        sum += bps;
+      }
     }
-    return sum;
-  }, [beneficiaries, bpsById]);
+    return { totalBps: sum, hasInvalidPercent: invalid, hasMissingPercent: missing };
+  }, [beneficiaries, percentById]);
 
-  const allEmailsVerified = beneficiaries.length > 0 && beneficiaries.every((b) => b.emailVerified);
+  const handleSplitEvenly = () => {
+    if (beneficiaries.length === 0) return;
+    setPanelError(null);
+    const shares = splitEvenlyBps(beneficiaries.length);
+    const next: Record<string, string> = {};
+    beneficiaries.forEach((b, idx) => {
+      next[b.id] = bpsToPercentString(shares[idx]);
+    });
+    setPercentById(next);
+    setEvenSplitCount(beneficiaries.length);
+  };
+
+  const showEvenSplitNote =
+    evenSplitCount === beneficiaries.length &&
+    beneficiaries.length > 0 &&
+    10_000 % beneficiaries.length !== 0;
+
   const wrongNetwork = chainId !== null && chainId !== BSC_TESTNET_CHAIN_ID;
   const txBusy =
     txState.stage === "awaiting_wallet_confirmation" ||
@@ -194,13 +225,16 @@ export function BeneficiaryAllocationPanel({
     }
 
     const validation = validateBeneficiaryAllocations(
-      beneficiaries.map((b) => ({
-        walletAddress: b.walletAddress,
-        bpsInput: bpsById[b.id] ?? "",
-        emailVerified: b.emailVerified,
-      })),
+      beneficiaries.map((b) => {
+        const bps = percentToBps(percentById[b.id] ?? "");
+        return {
+          walletAddress: b.walletAddress,
+          bpsInput: bps !== null ? String(bps) : "",
+          emailVerified: b.emailVerified,
+        };
+      }),
       ownerAddress,
-      { requireVerifiedEmail: true },
+      { requireVerifiedEmail: false },
     );
     if (!validation.ok) {
       setPanelError(validation.error);
@@ -223,10 +257,6 @@ export function BeneficiaryAllocationPanel({
         const latest = freshById.get(b.id);
         if (!latest || latest.walletAddress.toLowerCase() !== b.walletAddress.toLowerCase()) {
           setPanelError("Beneficiary records changed on the server. Refresh and review before proposing.");
-          return;
-        }
-        if (!latest.emailVerified) {
-          setPanelError(`Beneficiary #${latest.position + 1} email is no longer verified. Verify before proposing.`);
           return;
         }
       }
@@ -554,68 +584,130 @@ export function BeneficiaryAllocationPanel({
       )}
 
       {beneficiaries.length > 0 && !preparedProposal && !preparedConfirm && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[13px] text-[var(--ek-ink-secondary)]">
+              Enter the percentage share for each beneficiary. Shares must total exactly 100%.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={beneficiaries.length === 0 || encrypting || txBusy}
+              onClick={handleSplitEvenly}
+            >
+              Split evenly
+            </Button>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {beneficiaries.map((b) => (
-              <label key={b.id} className="block rounded-xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-3">
+              <label key={b.id} className="block rounded-xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-3.5">
                 <span className="text-[12.5px] font-semibold text-[var(--ek-ink)]">
-                  Beneficiary #{b.position + 1}{" "}
-                  <span className="font-normal text-[var(--ek-ink-muted)]">
-                    ({b.emailVerified ? "verified" : "email pending"})
-                  </span>
+                  Beneficiary #{b.position + 1}
                 </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  step={1}
-                  placeholder="BPS (e.g. 5000 = 50%)"
-                  value={bpsById[b.id] ?? ""}
-                  onChange={(e) => setBpsById((prev) => ({ ...prev, [b.id]: e.target.value }))}
-                  className="mt-1.5 w-full rounded-lg border border-[var(--ek-border-strong)] bg-[var(--ek-surface)] px-3 py-2 font-mono-tech text-[13px] text-[var(--ek-ink)]"
-                />
+                <div className="relative mt-1.5">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="e.g. 50"
+                    value={percentById[b.id] ?? ""}
+                    onChange={(e) => {
+                      setEvenSplitCount(null);
+                      setPercentById((prev) => ({ ...prev, [b.id]: e.target.value }));
+                    }}
+                    className="w-full rounded-lg border border-[var(--ek-border-strong)] bg-[var(--ek-surface)] py-2 pl-3 pr-8 font-mono-tech text-[13.5px] text-[var(--ek-ink)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-[var(--ek-ink-muted)]"
+                  >
+                    %
+                  </span>
+                </div>
               </label>
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <span className="font-mono-tech text-[12.5px] text-[var(--ek-ink-secondary)]">
-              Total: <strong>{totalBps.toLocaleString()}</strong> / 10,000 BPS ({(totalBps / 100).toFixed(2)}%)
-            </span>
-            <Button
-              size="sm"
-              disabled={!allEmailsVerified || totalBps !== 10000 || encrypting || wrongNetwork || txBusy}
-              onClick={() => void handlePrepareProposal()}
-            >
-              {encrypting ? "Encrypting via Zama FHE..." : "Encrypt & review proposal"}
-            </Button>
+          {/* Live allocation progress bar */}
+          <div className="space-y-1.5">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--ek-surface-muted)]">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  hasInvalidPercent || totalBps > 10_000
+                    ? "bg-[var(--ek-error)]"
+                    : totalBps === 10_000
+                      ? "bg-[var(--ek-success)]"
+                      : "bg-[var(--ek-primary)]"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, totalBps / 100))}%` }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span
+                className={`text-[12.5px] font-medium ${
+                  hasInvalidPercent || totalBps > 10_000
+                    ? "text-[var(--ek-error)]"
+                    : totalBps === 10_000
+                      ? "text-[var(--ek-success)]"
+                      : "text-[var(--ek-ink-secondary)]"
+                }`}
+              >
+                {hasInvalidPercent
+                  ? "Enter valid percentages (up to 2 decimal places)"
+                  : hasMissingPercent
+                    ? "Enter a percentage for every beneficiary"
+                    : totalBps === 10_000
+                      ? "100% allocated — Ready to save"
+                      : totalBps > 10_000
+                        ? `${bpsToPercentString(totalBps)}% allocated — Reduce by ${bpsToPercentString(totalBps - 10_000)}%`
+                        : `${bpsToPercentString(totalBps)}% allocated — ${bpsToPercentString(10_000 - totalBps)}% remaining`}
+              </span>
+              <Button
+                size="sm"
+                disabled={hasMissingPercent || hasInvalidPercent || totalBps !== 10_000 || encrypting || wrongNetwork || txBusy}
+                onClick={() => void handlePrepareProposal()}
+              >
+                {encrypting ? "Encrypting privately..." : "Save & review shares"}
+              </Button>
+            </div>
           </div>
-          {!allEmailsVerified && (
-            <p className="text-[12px] text-[var(--ek-warning)]">
-              All proposed beneficiaries must complete off-chain email verification before proposing encrypted shares.
+
+          {showEvenSplitNote && (
+            <p className="text-[12px] text-[var(--ek-ink-secondary)]">
+              Shares are adjusted by 0.01% where needed so the total equals exactly 100%.
             </p>
           )}
+
+          <p className="text-[12px] text-[var(--ek-ink-muted)]">
+            Email verification is optional for saving shares and activating your vault. Saving shares uses two quick
+            wallet approvals so your percentages stay private.
+          </p>
         </div>
       )}
 
       {preparedProposal && (
         <div className="space-y-4">
           <TransactionReview
-            title="Step 1 of 2: FamilyVault.proposeBeneficiaries"
+            title="Step 1 of 2: Save encrypted beneficiary plan"
             rows={[
+              { label: "Action", value: "Save encrypted share plan" },
+              { label: "Network", value: "BNB Testnet" },
+              { label: "Beneficiaries", value: String(preparedProposal.count) },
+              { label: "Total allocation", value: "100% (privately encrypted)" },
+            ]}
+            technicalRows={[
               { label: "Owner wallet", value: ownerAddress ?? "Not connected", mono: true },
               { label: "FamilyVault", value: preparedProposal.to, mono: true },
-              { label: "Network", value: "BNB Smart Chain Testnet (Chain ID 97)" },
+              { label: "Function", value: "proposeBeneficiaries", mono: true },
               { label: "Selector", value: WRITE_SELECTORS.proposeBeneficiaries, mono: true },
-              { label: "Beneficiaries", value: String(preparedProposal.count) },
-              { label: "Total allocation", value: "10,000 BPS (100% — encrypted euint16)" },
               { label: "Value", value: "0 wei", mono: true },
             ]}
           />
-          <WalletApprovalNotice text="Step 1 submits the encrypted proposal only. A second explicit MetaMask approval is required to confirm after KMS proof verification." />
+          <WalletApprovalNotice text="Step 1 of 2 saves your encrypted plan. Next, you will verify the total equals 100% and give a second wallet approval to finalize." />
           <div className="flex flex-wrap gap-2.5">
             <Button size="sm" disabled={txBusy} onClick={() => void handleSubmitProposal()}>
-              Submit proposal in MetaMask
+              Approve step 1 in wallet
             </Button>
             <Button size="sm" variant="secondary" disabled={txBusy} onClick={() => setPreparedProposal(null)}>
               Cancel
@@ -627,21 +719,25 @@ export function BeneficiaryAllocationPanel({
       {preparedConfirm && (
         <div className="space-y-4">
           <TransactionReview
-            title="Step 2 of 2: FamilyVault.confirmBeneficiaries"
+            title="Step 2 of 2: Finalize beneficiary plan"
             rows={[
+              { label: "Action", value: "Finalize verified share plan" },
+              { label: "Network", value: "BNB Testnet" },
+              { label: "Share total check", value: "Verified 100% (individual amounts stay private)" },
+            ]}
+            technicalRows={[
               { label: "Owner wallet", value: ownerAddress ?? "Not connected", mono: true },
               { label: "FamilyVault", value: preparedConfirm.to, mono: true },
-              { label: "Network", value: "BNB Smart Chain Testnet (Chain ID 97)" },
+              { label: "Function", value: "confirmBeneficiaries", mono: true },
               { label: "Selector", value: WRITE_SELECTORS.confirmBeneficiaries, mono: true },
               { label: "Proposal ID", value: `#${preparedConfirm.proposalId.toString()}`, mono: true },
-              { label: "KMS validity result", value: "Verified true (1-bit proof)" },
               { label: "Value", value: "0 wei", mono: true },
             ]}
           />
-          <WalletApprovalNotice text="Confirming replaces the active on-chain beneficiary set with this KMS-verified proposal." />
+          <WalletApprovalNotice text="Confirming replaces your previous beneficiary plan with this verified plan." />
           <div className="flex flex-wrap gap-2.5">
             <Button size="sm" disabled={txBusy} onClick={() => void handleSubmitConfirmation()}>
-              Confirm on-chain in MetaMask
+              Approve step 2 in wallet
             </Button>
             <Button size="sm" variant="secondary" disabled={txBusy} onClick={() => setPreparedConfirm(null)}>
               Cancel

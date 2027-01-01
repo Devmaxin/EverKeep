@@ -75,6 +75,8 @@ export function useConfidentialBalance(
     abortRef.current = controller;
 
     setStatus("decrypting");
+    setBalances(null);
+    setHidden(true);
     setErrorMessage(null);
 
     try {
@@ -89,6 +91,8 @@ export function useConfidentialBalance(
       setStatus("decrypted");
     } catch (err) {
       if (controller.signal.aborted) return;
+      setBalances(null);
+      setHidden(true);
       const msg = err instanceof Error ? err.message : "";
       const lower = msg.toLowerCase();
       if (msg.includes("RELAYER")) {
@@ -112,17 +116,18 @@ export function useConfidentialBalance(
 
   const toggleVisibility = useCallback(() => {
     if (status === "decrypted") {
-      setHidden((prev) => {
-        const next = !prev;
-        return next;
-      });
-    } else if (status === "hidden" && balances) {
-      setHidden(false);
-      setStatus("decrypted");
-    } else if (status === "encrypted") {
+      // Clear decrypted plaintext immediately so any subsequent reveal requires
+      // a fresh wallet-authorized EIP-712 signature and relayer decryption.
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setBalances(null);
+      setHidden(true);
+      setErrorMessage(null);
+      setStatus(vaultAddress && ownerAddress && decryptor.isAvailable() ? "encrypted" : "unavailable");
+    } else if (status !== "decrypting") {
       void decrypt();
     }
-  }, [balances, decrypt, status]);
+  }, [decrypt, decryptor, ownerAddress, status, vaultAddress]);
 
   const effectiveStatus: ConfidentialBalanceStatus =
     status === "decrypted" && hidden ? "hidden" : status;

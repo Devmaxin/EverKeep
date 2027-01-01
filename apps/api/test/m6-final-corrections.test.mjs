@@ -340,21 +340,39 @@ test("PUT beneficiary duplicate-email check blocks same-vault duplicates across 
     )
     .run(BENE_3_WALLET, b3Enc.ciphertext, b3Enc.iv, b3Enc.tag, b3Hmac, now, now);
 
-  const putBene = (id, email) =>
-    app.request(
-      `${ORIGIN}/api/v1/vaults/mine/beneficiaries/${id}`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Origin: ORIGIN,
-          Cookie: `__Host-ek_session=${sessToken}`,
-          "X-CSRF-Token": csrfToken,
+  const putBene = async (id, email) => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url, fInit) => {
+      const bodyStr = String(fInit?.body ?? "");
+      if (bodyStr.includes('"jsonrpc":"2.0"')) {
+        const payload = JSON.parse(bodyStr);
+        const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return prevFetch(url, fInit);
+    };
+    try {
+      return await app.request(
+        `${ORIGIN}/api/v1/vaults/mine/beneficiaries/${id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: ORIGIN,
+            Cookie: `__Host-ek_session=${sessToken}`,
+            "X-CSRF-Token": csrfToken,
+          },
+          body: JSON.stringify({ email }),
         },
-        body: JSON.stringify({ email }),
-      },
-      env,
-    );
+        env,
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  };
 
   // 1. Updating b2 to b1's email (even though b1 uses HMAC v1 and current is v2!) -> 409
   assert.equal((await putBene("b2", "  TAKEN@Example.com ")).status, 409);

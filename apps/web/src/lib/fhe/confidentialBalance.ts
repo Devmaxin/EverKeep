@@ -8,7 +8,12 @@ import {
 import { MAX_EUINT64 } from "../contracts/abiEncoding.ts";
 import { normalizeAddress, parseChainId, type EthereumProvider } from "../wallet.ts";
 import { getActiveWalletProvider } from "../walletConnect.ts";
-import { getBeneficiaryFheClient, invalidateFheClient } from "./beneficiaryFhe.ts";
+import {
+  clearLegacyCredentialStore,
+  createFreshDecryptionClient,
+  getBeneficiaryFheClient,
+  invalidateFheClient,
+} from "./beneficiaryFhe.ts";
 
 type Hex = `0x${string}`;
 
@@ -75,6 +80,7 @@ export interface DecryptValuesSdkLike {
       options?: { signal?: AbortSignal },
     ): Promise<Record<string, unknown>>;
   };
+  dispose?: () => void;
 }
 
 /**
@@ -311,9 +317,13 @@ export async function encryptWithdrawalAmount(params: {
 }
 
 /**
- * Performs owner-authorized client-side EIP-712 user decryption of FamilyVault's
- * protectedHandle() and availableHandle() via @zama-fhe/sdk@3.10.0.
- * Zero plaintext balances or decrypted handles are ever sent to the backend.
+ * Performs a fresh, owner-authorized client-side EIP-712 user decryption of
+ * FamilyVault's protectedHandle() and availableHandle() via @zama-fhe/sdk@3.10.0.
+ *
+ * Uses a brand-new memory-only ZamaSDK instance per call (no IndexedDB storage,
+ * no reused permits, no reused TKMS keypair, no cached plaintext values) so every
+ * explicit decrypt prompts MetaMask `eth_signTypedData_v4` and calls Zama's
+ * relayer directly. Zero plaintext balances are ever sent to the backend.
  */
 export async function decryptVaultBalancesForOwner(params: {
   ethereum: EthereumProvider;
@@ -334,14 +344,27 @@ export async function decryptVaultBalancesForOwner(params: {
     return { protectedRaw: 0n, availableRaw: 0n, decimals: CUSDC_MOCK_DECIMALS };
   }
 
-  const sdk = params.sdkOverride ?? (await getBeneficiaryFheClient(params.ethereum, owner));
-  const decrypted = await sdk.decryption.decryptValues(
-    [
-      { encryptedValue: protectedHandle, contractAddress: vault as Hex },
-      { encryptedValue: availableHandle, contractAddress: vault as Hex },
-    ],
-    params.signal ? { signal: params.signal } : undefined,
-  );
+  await clearLegacyCredentialStore();
+  const isFreshClient = !params.sdkOverride;
+  const sdk = params.sdkOverride ?? (await createFreshDecryptionClient(params.ethereum, owner));
+  let decrypted: Record<string, unknown>;
+  try {
+    decrypted = await sdk.decryption.decryptValues(
+      [
+        { encryptedValue: protectedHandle, contractAddress: vault as Hex },
+        { encryptedValue: availableHandle, contractAddress: vault as Hex },
+      ],
+      params.signal ? { signal: params.signal } : undefined,
+    );
+  } finally {
+    if (isFreshClient) {
+      try {
+        sdk.dispose?.();
+      } catch {
+        // Ignore disposal errors.
+      }
+    }
+  }
 
   const decryptedMap = decrypted as Record<string, unknown>;
   const protectedRaw = parseClearUint64(
@@ -361,9 +384,11 @@ export async function decryptVaultBalancesForOwner(params: {
 }
 
 /**
- * Performs owner-authorized client-side EIP-712 user decryption of the owner's
- * spendable cUSDCMock ERC-7984 balance handle via @zama-fhe/sdk@3.10.0.
- * Zero plaintext balances are logged, persisted, or sent to any backend.
+ * Performs a fresh, owner-authorized client-side EIP-712 user decryption of the
+ * owner's spendable cUSDCMock ERC-7984 balance handle via @zama-fhe/sdk@3.10.0.
+ *
+ * Uses a brand-new memory-only ZamaSDK instance per call so cached permits,
+ * keypairs, or plaintext values never bypass wallet authorization.
  */
 export async function decryptOwnerCusdcBalance(params: {
   ethereum: EthereumProvider;
@@ -384,11 +409,24 @@ export async function decryptOwnerCusdcBalance(params: {
     return { balanceRaw: 0n, decimals: CUSDC_MOCK_DECIMALS, handle };
   }
 
-  const sdk = params.sdkOverride ?? (await getBeneficiaryFheClient(params.ethereum, owner));
-  const decrypted = await sdk.decryption.decryptValues(
-    [{ encryptedValue: handle, contractAddress: token as Hex }],
-    params.signal ? { signal: params.signal } : undefined,
-  );
+  await clearLegacyCredentialStore();
+  const isFreshClient = !params.sdkOverride;
+  const sdk = params.sdkOverride ?? (await createFreshDecryptionClient(params.ethereum, owner));
+  let decrypted: Record<string, unknown>;
+  try {
+    decrypted = await sdk.decryption.decryptValues(
+      [{ encryptedValue: handle, contractAddress: token as Hex }],
+      params.signal ? { signal: params.signal } : undefined,
+    );
+  } finally {
+    if (isFreshClient) {
+      try {
+        sdk.dispose?.();
+      } catch {
+        // Ignore disposal errors.
+      }
+    }
+  }
 
   const decryptedMap = decrypted as Record<string, unknown>;
   const balanceRaw = parseClearUint64(

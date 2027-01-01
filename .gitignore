@@ -37,3 +37,16 @@ apps/api/test/.tmp-*/
 dist/
 build/
 tmp/
+
+# Local database exports and backups (NEVER commit)
+/everkeep-prod-*.sql
+/backups/*.sql
+*.dump.sql
+*.backup.sql
+
+# Local screen recordings and demo video production scratch
+/*.mp4
+/docs/demo/
+
+# Unrelated local asset
+/docs/assets/screenshots/crazybuilds logo.jpg

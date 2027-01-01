@@ -182,7 +182,8 @@ const baseVault = {
   intervalSeconds: 14 * 86400,
   graceSeconds: 7 * 86400,
   lastCheckInAt: 1000,
-  deadlineAt: 1000 + 14 * 86400,
+  // Matches FamilyVault.deadline() = lastCheckIn + intervalSeconds + graceSeconds
+  deadlineAt: 1000 + 14 * 86400 + 7 * 86400,
   onchainNonce: "0",
   depositsPaused: false,
   withdrawalsPaused: false,
@@ -193,17 +194,15 @@ const baseVault = {
 };
 
 test("deriveCheckInSummary computes all lifecycle states accurately", () => {
+  const regularDueAt = baseVault.deadlineAt - baseVault.graceSeconds;
   assert.equal(deriveCheckInSummary(null, 2000).state, "unavailable");
   assert.equal(deriveCheckInSummary({ ...baseVault, deadlineAt: null }, 2000).state, "unavailable");
   assert.equal(deriveCheckInSummary({ ...baseVault, successionPaused: true }, 2000).state, "paused");
   assert.equal(deriveCheckInSummary(baseVault, 2000).state, "current");
-  assert.equal(deriveCheckInSummary(baseVault, baseVault.deadlineAt - 3600).state, "approaching");
-  assert.equal(deriveCheckInSummary(baseVault, baseVault.deadlineAt).state, "due");
-  assert.equal(deriveCheckInSummary(baseVault, baseVault.deadlineAt + 100).state, "grace_active");
-  assert.equal(
-    deriveCheckInSummary(baseVault, baseVault.deadlineAt + baseVault.graceSeconds + 1).state,
-    "succession_eligible",
-  );
+  assert.equal(deriveCheckInSummary(baseVault, regularDueAt - 48 * 3600).state, "approaching");
+  assert.equal(deriveCheckInSummary(baseVault, regularDueAt).state, "due");
+  assert.equal(deriveCheckInSummary(baseVault, regularDueAt + 100).state, "grace_active");
+  assert.equal(deriveCheckInSummary(baseVault, baseVault.deadlineAt + 1).state, "succession_eligible");
   assert.equal(formatRemainingTime(90061), "1d 1h");
   assert.equal(formatRemainingTime(null), "Unavailable");
 });

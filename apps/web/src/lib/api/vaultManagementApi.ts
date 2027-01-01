@@ -10,6 +10,25 @@ export interface ManagedBeneficiaryItem {
   confirmedOnchain: boolean;
   lifecycleStatus: string;
   isActive: boolean;
+  hasName?: boolean;
+  fullName?: string | null;
+  nameUnavailable?: boolean;
+  hasMessage?: boolean;
+  messageUpdatedAt?: number | null;
+  vaultStatus?: string;
+}
+
+export interface BeneficiaryProfileResponse {
+  id: string;
+  hasName: boolean;
+  fullName: string | null;
+  nameUnavailable: boolean;
+  hasMessage: boolean;
+  message: string | null;
+  messageUnavailable: boolean;
+  messageUpdatedAt: number | null;
+  vaultStatus: string;
+  editingLocked: boolean;
 }
 
 async function parseApiError(res: Response): Promise<AuthApiError> {
@@ -83,20 +102,108 @@ export async function listManagedBeneficiaries(
 
 /**
  * POST /api/v1/vaults/mine/beneficiaries
- * Exact M3 schema: { walletAddress, email, position (0..4) }
+ * Supports optional Phase 4B fullName (1..80 chars) and personalMessage (0..2,000 chars).
  */
 export function createBeneficiary(
-  params: { walletAddress: string; email: string; position: number },
+  params: {
+    walletAddress: string;
+    email: string;
+    position: number;
+    fullName?: string;
+    personalMessage?: string;
+  },
   fetchImpl: typeof fetch = fetch,
 ): Promise<ManagedBeneficiaryItem> {
+  const payload: Record<string, unknown> = {
+    walletAddress: params.walletAddress.trim().toLowerCase(),
+    email: params.email.trim().toLowerCase(),
+    position: params.position,
+  };
+  if (params.fullName !== undefined && params.fullName.trim().length > 0) {
+    payload.fullName = params.fullName.trim();
+  }
+  if (params.personalMessage !== undefined && params.personalMessage.trim().length > 0) {
+    payload.personalMessage = params.personalMessage;
+  }
   return csrfMutate<ManagedBeneficiaryItem>(
     "/api/v1/vaults/mine/beneficiaries",
     "POST",
-    {
-      walletAddress: params.walletAddress.trim().toLowerCase(),
-      email: params.email.trim().toLowerCase(),
-      position: params.position,
-    },
+    payload,
+    fetchImpl,
+  );
+}
+
+/**
+ * GET /api/v1/vaults/mine/beneficiaries/:id/profile
+ * Owner-authenticated read of decrypted full name and personal message.
+ */
+export async function fetchBeneficiaryProfile(
+  id: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<BeneficiaryProfileResponse> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`/api/v1/vaults/mine/beneficiaries/${encodeURIComponent(id)}/profile`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+  } catch {
+    throw new AuthApiError(0, "NETWORK_ERROR", "Unable to reach Everkeep backend.");
+  }
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as BeneficiaryProfileResponse;
+}
+
+/**
+ * PUT /api/v1/vaults/mine/beneficiaries/:id/name
+ */
+export function updateBeneficiaryName(
+  id: string,
+  name: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; hasName: boolean; fullName: string }> {
+  return csrfMutate(
+    `/api/v1/vaults/mine/beneficiaries/${encodeURIComponent(id)}/name`,
+    "PUT",
+    { name: name.trim() },
+    fetchImpl,
+  );
+}
+
+/**
+ * PUT /api/v1/vaults/mine/beneficiaries/:id/message
+ */
+export function saveBeneficiaryMessage(
+  id: string,
+  message: string,
+  opts?: { confirmOverwrite?: boolean },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; hasMessage: boolean; messageUpdatedAt: number | null }> {
+  const payload: Record<string, unknown> = { message };
+  if (opts?.confirmOverwrite === true) {
+    payload.confirmOverwrite = true;
+  }
+  return csrfMutate(
+    `/api/v1/vaults/mine/beneficiaries/${encodeURIComponent(id)}/message`,
+    "PUT",
+    payload,
+    fetchImpl,
+  );
+}
+
+/**
+ * DELETE /api/v1/vaults/mine/beneficiaries/:id/message
+ */
+export function deleteBeneficiaryMessage(
+  id: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: boolean; id: string; hasMessage: boolean }> {
+  return csrfMutate(
+    `/api/v1/vaults/mine/beneficiaries/${encodeURIComponent(id)}/message`,
+    "DELETE",
+    undefined,
     fetchImpl,
   );
 }

@@ -363,7 +363,7 @@ export function ConnectPage({ onNavigate, redirectTo }: ConnectPageProps) {
                     </Button>
                   )}
 
-                  {walletAddress && walletSource === "walletconnect" && (
+                  {walletAddress && (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -372,8 +372,17 @@ export function ConnectPage({ onNavigate, redirectTo }: ConnectPageProps) {
                       onClick={() => void disconnectWallet()}
                     >
                       <Unplug size={14} aria-hidden="true" />
-                      Disconnect WalletConnect session
+                      {walletSource === "walletconnect"
+                        ? "Disconnect WalletConnect session"
+                        : "Disconnect wallet"}
                     </Button>
+                  )}
+
+                  {walletAddress && walletSource !== "walletconnect" && (
+                    <p className="text-center text-[11.5px] leading-relaxed text-[var(--ek-ink-muted)]">
+                      Disconnecting clears Everkeep&apos;s app connection so you can reconnect another account. Switch or
+                      revoke extension permissions directly in MetaMask.
+                    </p>
                   )}
 
                   <p className="text-center text-[12px] leading-relaxed text-[var(--ek-ink-muted)]">

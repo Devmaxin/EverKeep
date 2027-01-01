@@ -10,8 +10,13 @@ import { build } from "esbuild";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_PATH = path.resolve(__dirname, "..", "drizzle", "0000_initial_schema.sql");
 const MIGRATION_0001_PATH = path.resolve(__dirname, "..", "drizzle", "0001_notification_read_and_delivery.sql");
+const MIGRATION_0002_PATH = path.resolve(__dirname, "..", "drizzle", "0002_beneficiary_profiles_and_messages.sql");
 const MIGRATION_SQL =
-  fs.readFileSync(MIGRATION_PATH, "utf8") + "\n" + fs.readFileSync(MIGRATION_0001_PATH, "utf8");
+  fs.readFileSync(MIGRATION_PATH, "utf8") +
+  "\n" +
+  fs.readFileSync(MIGRATION_0001_PATH, "utf8") +
+  "\n" +
+  fs.readFileSync(MIGRATION_0002_PATH, "utf8");
 
 const OUT_DIR = path.resolve(__dirname, ".tmp-m3-bundle");
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -158,7 +163,24 @@ async function req(env, urlPath, init = {}) {
   const headers = new Headers(init.headers || {});
   if (!headers.has("cf-connecting-ip")) headers.set("cf-connecting-ip", "203.0.113.9");
   if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
-  return app.fetch(new Request(`${ORIGIN}${urlPath}`, { ...init, headers }), env);
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, fInit) => {
+    const bodyStr = String(fInit?.body ?? "");
+    if (bodyStr.includes('"jsonrpc":"2.0"')) {
+      const payload = JSON.parse(bodyStr);
+      const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return prev(url, fInit);
+  };
+  try {
+    return await app.fetch(new Request(`${ORIGIN}${urlPath}`, { ...init, headers }), env);
+  } finally {
+    globalThis.fetch = prev;
+  }
 }
 
 async function login(env, wallet) {
@@ -418,10 +440,24 @@ test("beneficiary email verification, cross-beneficiary token substitution rejec
   );
 
   // DELETE beneficiary wipes open tokens and updates beneficiary_count
-  const del = await req(env, `/api/v1/vaults/mine/beneficiaries/${b2.id}`, {
-    method: "DELETE",
-    headers: { cookie: auth.cookie, origin: ORIGIN, "x-csrf-token": auth.csrfToken },
-  });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const payload = JSON.parse(String(init?.body ?? "{}"));
+    const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  let del;
+  try {
+    del = await req(env, `/api/v1/vaults/mine/beneficiaries/${b2.id}`, {
+      method: "DELETE",
+      headers: { cookie: auth.cookie, origin: ORIGIN, "x-csrf-token": auth.csrfToken },
+    });
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
   assert.equal(del.status, 200);
   assert.equal(sqliteDb.prepare("SELECT beneficiary_count FROM vaults").get().beneficiary_count, 1);
   assert.equal(

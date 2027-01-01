@@ -1,6 +1,6 @@
 import { Menu, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { APP_NAV_ITEMS } from "./navItems";
+import { useEffect, useRef, useState } from "react";
+import { APP_NAV_ITEMS, APP_SECONDARY_NAV_ITEMS, isNavItemActive } from "./navItems";
 
 interface MobileAppNavigationProps {
   currentPath: string;
@@ -9,6 +9,19 @@ interface MobileAppNavigationProps {
 
 export function MobileAppNavigation({ currentPath, onNavigate }: MobileAppNavigationProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (moreOpen) {
+      wasOpenRef.current = true;
+      closeBtnRef.current?.focus();
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      moreBtnRef.current?.focus();
+    }
+  }, [moreOpen]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -20,7 +33,10 @@ export function MobileAppNavigation({ currentPath, onNavigate }: MobileAppNaviga
   }, [moreOpen]);
 
   const primaryItems = APP_NAV_ITEMS.filter((item) => item.mobilePrimary);
-  const secondaryItems = APP_NAV_ITEMS.filter((item) => !item.mobilePrimary);
+  const secondaryItems = [
+    ...APP_NAV_ITEMS.filter((item) => !item.mobilePrimary),
+    ...APP_SECONDARY_NAV_ITEMS,
+  ];
 
   const go = (path: string) => {
     setMoreOpen(false);
@@ -44,17 +60,18 @@ export function MobileAppNavigation({ currentPath, onNavigate }: MobileAppNaviga
             <div className="mb-4 flex items-center justify-between">
               <p className="font-display text-[17px] font-semibold text-[var(--ek-ink)]">More</p>
               <button
+                ref={closeBtnRef}
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="Close navigation menu"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ek-surface-muted)] text-[var(--ek-ink)]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ek-surface-muted)] text-[var(--ek-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ek-primary)]"
               >
                 <X size={18} />
               </button>
             </div>
             <ul className="space-y-1">
               {secondaryItems.map((item) => {
-                const active = currentPath === item.path;
+                const active = isNavItemActive(item, currentPath);
                 const Icon = item.icon;
                 return (
                   <li key={item.path}>
@@ -87,7 +104,7 @@ export function MobileAppNavigation({ currentPath, onNavigate }: MobileAppNaviga
       >
         <div className="grid grid-cols-5">
           {primaryItems.map((item) => {
-            const active = currentPath === item.path;
+            const active = isNavItemActive(item, currentPath);
             const Icon = item.icon;
             return (
               <a
@@ -108,12 +125,13 @@ export function MobileAppNavigation({ currentPath, onNavigate }: MobileAppNaviga
             );
           })}
           <button
+            ref={moreBtnRef}
             type="button"
             onClick={() => setMoreOpen(true)}
             aria-expanded={moreOpen}
             aria-label="More navigation"
             className={`flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium ${
-              secondaryItems.some((s) => s.path === currentPath)
+              secondaryItems.some((s) => isNavItemActive(s, currentPath))
                 ? "text-[var(--ek-primary)]"
                 : "text-[var(--ek-ink-muted)]"
             }`}

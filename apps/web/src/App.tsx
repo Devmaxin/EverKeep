@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { LoadingSpinner, ToastBanner } from "./components/ui/Feedback";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { isProtectedRouteAccessible } from "./lib/walletSessionState";
 import { ThemeProvider } from "./context/ThemeContext";
 import { sanitizeRedirectPath } from "./lib/authApi";
 import { ActivityPage } from "./pages/app/ActivityPage";
@@ -97,16 +98,17 @@ function ProtectedRouteGuard({
   meta: RouteMeta;
   onNavigate: (path: string) => void;
 }) {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
+  const allowed = isProtectedRouteAccessible({ status, user });
 
   useEffect(() => {
-    if (status === "initializing" || status === "authenticated") return;
+    if (status === "initializing" || allowed) return;
     const encoded = encodeURIComponent(pathname);
     onNavigate(`/app/connect?redirect=${encoded}`);
-  }, [onNavigate, pathname, status]);
+  }, [allowed, onNavigate, pathname, status]);
 
   // Never render private workspace content before authentication is confirmed.
-  if (status !== "authenticated") {
+  if (!allowed) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--ek-bg)] text-[var(--ek-ink)]">
         <LoadingSpinner

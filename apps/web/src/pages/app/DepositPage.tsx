@@ -10,6 +10,7 @@ import {
   TransactionStatusBanner,
   WalletApprovalNotice,
 } from "../../components/vault/TransactionUI";
+import { FundsTabs } from "../../components/vault/FundsTabs";
 import { useAuth } from "../../context/AuthContext";
 import { useConfidentialBalance } from "../../hooks/useConfidentialBalance";
 import { useVault } from "../../hooks/useVault";
@@ -109,7 +110,13 @@ export function DepositPage({ onNavigate }: DepositPageProps) {
 
   const handleToggleOwnerBalance = useCallback(async () => {
     if (ownerBalance) {
-      setOwnerBalanceHidden((prev) => !prev);
+      // Clear decrypted plaintext immediately so re-revealing requires a fresh
+      // MetaMask EIP-712 signature and relayer decryption.
+      ownerDecryptAbortRef.current?.abort();
+      ownerDecryptAbortRef.current = null;
+      setOwnerBalance(null);
+      setOwnerBalanceHidden(true);
+      setOwnerBalanceError(null);
       return;
     }
 
@@ -128,6 +135,8 @@ export function DepositPage({ onNavigate }: DepositPageProps) {
     ownerDecryptAbortRef.current = controller;
     const gen = generationRef.current;
 
+    setOwnerBalance(null);
+    setOwnerBalanceHidden(true);
     setOwnerBalanceDecrypting(true);
     setOwnerBalanceError(null);
 
@@ -143,6 +152,8 @@ export function DepositPage({ onNavigate }: DepositPageProps) {
       setOwnerBalanceHidden(false);
     } catch (err) {
       if (controller.signal.aborted || generationRef.current !== gen) return;
+      setOwnerBalance(null);
+      setOwnerBalanceHidden(true);
       const msg = err instanceof Error ? err.message : "";
       const lower = msg.toLowerCase();
       if (msg.includes("CHAIN_MISMATCH")) {
@@ -331,12 +342,13 @@ export function DepositPage({ onNavigate }: DepositPageProps) {
   };
 
   return (
-    <AppLayout title="Deposit" currentPath="/app/deposit" onNavigate={onNavigate}>
+    <AppLayout title="Funds" currentPath="/app/deposit" onNavigate={onNavigate}>
       <AppPageContainer
-        title="Confidential deposit"
-        subtitle="Fund your FamilyVault using ERC-7984 cUSDCMock via confidentialTransferAndCall."
+        title="Funds"
+        subtitle="Add Vault dollars (testnet) to your family vault. Testnet mode — mock assets have no real monetary value."
       >
         <div className="space-y-6 max-w-[760px]">
+          <FundsTabs active="deposit" onNavigate={onNavigate} />
           {wrongNetwork && <NetworkMismatchNotice chainId={chainId} onSwitch={() => void switchNetwork()} />}
 
           {!vaultState.loading && !vault ? (
@@ -493,10 +505,18 @@ export function DepositPage({ onNavigate }: DepositPageProps) {
                 )}
 
                 {vault && !vaultActive && (
-                  <InlineError
-                    title="Vault is not active"
-                    message="Activate your FamilyVault on Chain 97 before submitting confidential deposits."
-                  />
+                  <div className="rounded-2xl border border-[var(--ek-primary)]/25 bg-[var(--ek-primary-soft)] p-5 space-y-3">
+                    <h4 className="text-[14.5px] font-semibold text-[var(--ek-ink)]">
+                      Activate your vault before adding money
+                    </h4>
+                    <p className="text-[13.5px] leading-relaxed text-[var(--ek-ink-secondary)]">
+                      First confirm your beneficiaries and activate your vault. Once active, you can add and withdraw
+                      Vault dollars (testnet) anytime.
+                    </p>
+                    <Button size="sm" onClick={() => onNavigate("/app/beneficiaries")}>
+                      Go to beneficiaries
+                    </Button>
+                  </div>
                 )}
 
                 {vault?.depositsPaused && (
@@ -553,10 +573,14 @@ export function DepositPage({ onNavigate }: DepositPageProps) {
                     <TransactionReview
                       title="Review encrypted deposit transaction"
                       rows={[
+                        { label: "Action", value: "Add Vault dollars (testnet)" },
+                        { label: "Network", value: "BNB Testnet" },
+                        { label: "Amount (local preview only)", value: `${prepared.amountDisplay} Vault dollars (testnet)` },
+                        { label: "Destination vault", value: prepared.vaultAddress, mono: true },
+                      ]}
+                      technicalRows={[
                         { label: "Contract", value: `cUSDCMock (${CUSDC_MOCK_ADDRESS})`, mono: true },
                         { label: "Function", value: "confidentialTransferAndCall(address,bytes32,bytes,bytes)", mono: true },
-                        { label: "Destination vault", value: prepared.vaultAddress, mono: true },
-                        { label: "Amount (local preview only)", value: `${prepared.amountDisplay} cUSDCMock` },
                         { label: "Encrypted handle", value: truncateHandle(prepared.handle), mono: true },
                         { label: "Callback data", value: "0x (empty)", mono: true },
                         { label: "BNB value", value: "0 tBNB" },

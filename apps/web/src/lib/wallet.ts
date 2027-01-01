@@ -136,10 +136,39 @@ export async function getChainId(provider: EthereumProvider): Promise<number | n
   }
 }
 
-export async function connectMetaMask(provider: EthereumProvider): Promise<{
+export interface ConnectMetaMaskOptions {
+  /**
+   * When true (for example after an explicit Disconnect wallet or Sign out),
+   * requests EIP-2255 `wallet_requestPermissions` for `eth_accounts` so MetaMask
+   * opens its account picker instead of silently returning the previously
+   * permitted account. Falls back to `eth_requestAccounts` only if the method
+   * is unsupported (-32601).
+   */
+  requestAccountSelection?: boolean;
+}
+
+export async function connectMetaMask(
+  provider: EthereumProvider,
+  options?: ConnectMetaMaskOptions,
+): Promise<{
   address: string;
   chainId: number | null;
 }> {
+  if (options?.requestAccountSelection) {
+    try {
+      await provider.request({
+        method: "wallet_requestPermissions",
+        params: [{ eth_accounts: {} }],
+      });
+    } catch (err) {
+      const code = extractProviderErrorCode(err);
+      if (code !== -32601) {
+        throw toWalletError(err, "Unable to open MetaMask account selection.");
+      }
+      // Fall through to eth_requestAccounts only when wallet_requestPermissions is unsupported.
+    }
+  }
+
   let accountsRaw: unknown;
   try {
     accountsRaw = await provider.request({ method: "eth_requestAccounts" });

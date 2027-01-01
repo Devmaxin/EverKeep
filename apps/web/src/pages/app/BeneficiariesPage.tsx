@@ -1,4 +1,4 @@
-import { Edit3, KeyRound, Plus, Trash2, Users } from "lucide-react";
+import { Edit3, KeyRound, MessageSquare, Plus, Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppLayout } from "../../components/app/AppLayout";
 import { AppPageContainer } from "../../components/app/AppPageContainer";
@@ -6,6 +6,12 @@ import { Button } from "../../components/ui/Button";
 import { ConfirmDialog, EmptyState, InlineError, LoadingSpinner } from "../../components/ui/Feedback";
 import { ActivateVaultPanel } from "../../components/vault/ActivateVaultPanel";
 import { BeneficiaryAllocationPanel } from "../../components/vault/BeneficiaryAllocationPanel";
+import {
+  BeneficiaryProfileEditor,
+  MAX_BENEFICIARY_NAME_CHARS,
+  MAX_PERSONAL_MESSAGE_CHARS,
+  PERSONAL_MESSAGE_DISCLOSURE,
+} from "../../components/vault/BeneficiaryProfileEditor";
 import { BeneficiaryWalletBindingPanel } from "../../components/vault/BeneficiaryWalletBindingPanel";
 import { LocalDevVerificationInbox } from "../../components/vault/LocalDevVerificationInbox";
 import { useAuth } from "../../context/AuthContext";
@@ -36,13 +42,16 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
+  const [newFullName, setNewFullName] = useState("");
   const [newWallet, setNewWallet] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newMessage, setNewMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editEmail, setEditEmail] = useState("");
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [bindingId, setBindingId] = useState<string | null>(null);
 
   const [removeTarget, setRemoveTarget] = useState<ManagedBeneficiaryItem | null>(null);
@@ -91,6 +100,15 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
       setFormError("Enter a valid email address for verification.");
       return;
     }
+    const trimmedName = newFullName.trim();
+    if (trimmedName.length > 0 && trimmedName.length > MAX_BENEFICIARY_NAME_CHARS) {
+      setFormError(`Full name must be at most ${MAX_BENEFICIARY_NAME_CHARS} characters.`);
+      return;
+    }
+    if (newMessage.length > MAX_PERSONAL_MESSAGE_CHARS) {
+      setFormError(`Personal message must be at most ${MAX_PERSONAL_MESSAGE_CHARS} characters.`);
+      return;
+    }
     if (activeItems.length >= MAX_BENEFICIARIES) {
       setFormError("Maximum of 5 active beneficiaries reached.");
       return;
@@ -102,9 +120,13 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
         walletAddress: normalized,
         email: newEmail.trim(),
         position: nextPosition,
+        ...(trimmedName.length > 0 ? { fullName: trimmedName } : {}),
+        ...(newMessage.trim().length > 0 ? { personalMessage: newMessage } : {}),
       });
+      setNewFullName("");
       setNewWallet("");
       setNewEmail("");
+      setNewMessage("");
       setFormOpen(false);
       await load();
     } catch (err) {
@@ -187,6 +209,22 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
                 Add beneficiary (slot #{nextPosition + 1} of {MAX_BENEFICIARIES})
               </h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="block sm:col-span-2">
+                  <span className="flex items-center justify-between text-[13px] font-medium text-[var(--ek-ink)]">
+                    <span>Full name (optional)</span>
+                    <span className="text-[11.5px] font-normal tabular-nums text-[var(--ek-ink-muted)]">
+                      {newFullName.length}/{MAX_BENEFICIARY_NAME_CHARS}
+                    </span>
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={MAX_BENEFICIARY_NAME_CHARS}
+                    value={newFullName}
+                    onChange={(e) => setNewFullName(e.target.value)}
+                    placeholder="e.g. Amara Okafor"
+                    className="mt-1.5 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-bg)] px-3.5 py-2.5 text-[14px] text-[var(--ek-ink)]"
+                  />
+                </label>
                 <label className="block">
                   <span className="text-[13px] font-medium text-[var(--ek-ink)]">Wallet address</span>
                   <input
@@ -199,7 +237,7 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[13px] font-medium text-[var(--ek-ink)]">Notification email</span>
+                  <span className="text-[13px] font-medium text-[var(--ek-ink)]">Email address</span>
                   <input
                     type="email"
                     required
@@ -209,10 +247,30 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
                     className="mt-1.5 w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-bg)] px-3.5 py-2.5 text-[14px] text-[var(--ek-ink)]"
                   />
                 </label>
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label htmlFor="new-bene-message" className="flex items-center justify-between text-[13px] font-medium text-[var(--ek-ink)]">
+                    <span>Personal message (optional)</span>
+                    <span className="text-[11.5px] font-normal tabular-nums text-[var(--ek-ink-muted)]">
+                      {newMessage.length}/{MAX_PERSONAL_MESSAGE_CHARS}
+                    </span>
+                  </label>
+                  <p className="rounded-xl border border-[var(--ek-border)] bg-[var(--ek-bg)] px-3.5 py-2 text-[12px] leading-relaxed text-[var(--ek-ink-secondary)]">
+                    {PERSONAL_MESSAGE_DISCLOSURE}
+                  </p>
+                  <textarea
+                    id="new-bene-message"
+                    rows={3}
+                    maxLength={MAX_PERSONAL_MESSAGE_CHARS}
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder="Write a private message intended for this beneficiary."
+                    className="w-full rounded-xl border border-[var(--ek-border-strong)] bg-[var(--ek-bg)] px-3.5 py-2.5 text-[14px] text-[var(--ek-ink)]"
+                  />
+                </div>
               </div>
               <p className="text-[12.5px] text-[var(--ek-ink-muted)]">
-                Saving sends an off-chain verification email. Beneficiary shares require separate encrypted on-chain
-                proposal and KMS confirmation via the Zama browser SDK.
+                Names, emails, and personal messages are stored encrypted off-chain and never written
+                to the blockchain. Beneficiary shares are set separately below.
               </p>
               <div className="flex flex-wrap gap-2.5">
                 <Button type="submit" size="sm" disabled={saving}>
@@ -258,12 +316,21 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <p className="text-[14px] font-semibold text-[var(--ek-ink)]">
-                            Beneficiary #{b.position + 1}
+                            {b.fullName ? b.fullName : `Beneficiary #${b.position + 1}`}
                           </p>
                           <p className="mt-0.5 font-mono-tech text-[12.5px] text-[var(--ek-ink-secondary)]">
                             {truncateAddress(b.walletAddress, 10, 8)}
                           </p>
                           <div className="mt-2 flex flex-wrap gap-1.5 text-[11.5px] font-medium">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 ${
+                                b.hasMessage
+                                  ? "bg-[var(--ek-primary-soft)] text-[var(--ek-primary)]"
+                                  : "bg-[var(--ek-surface-muted)] text-[var(--ek-ink-muted)]"
+                              }`}
+                            >
+                              {b.hasMessage ? "Message saved" : "No message"}
+                            </span>
                             <span
                               className={`rounded-full px-2.5 py-0.5 ${
                                 b.emailVerified
@@ -305,7 +372,17 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setProfileId((prev) => (prev === b.id ? null : b.id))}
+                          >
+                            <MessageSquare size={14} aria-hidden="true" />
+                            {vaultState.vault?.status === "executed"
+                              ? "View message"
+                              : "Profile & message"}
+                          </Button>
                           {b.emailVerified && !b.walletBound && (
                             <Button
                               size="sm"
@@ -337,6 +414,15 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
                           </Button>
                         </div>
                       </div>
+
+                      {profileId === b.id && (
+                        <BeneficiaryProfileEditor
+                          beneficiary={b}
+                          vaultStatus={vaultState.vault?.status}
+                          onSaved={() => void load({ silent: true })}
+                          onClose={() => setProfileId(null)}
+                        />
+                      )}
 
                       {bindingId === b.id && b.emailVerified && !b.walletBound && (
                         <BeneficiaryWalletBindingPanel
@@ -405,7 +491,7 @@ export function BeneficiariesPage({ onNavigate }: BeneficiariesPageProps) {
           <ConfirmDialog
             open={Boolean(removeTarget)}
             title="Remove beneficiary?"
-            description="This deactivates the beneficiary off-chain and invalidates pending verification links. Any previously confirmed on-chain allocation requires a separate on-chain update."
+            description="This deactivates the beneficiary off-chain, invalidates pending verification links, and immediately deletes any saved personal message from live storage. Automated database backups expire according to retention policy. Any previously confirmed on-chain allocation requires a separate on-chain update."
             confirmLabel="Remove"
             busy={removing}
             onConfirm={() => void handleConfirmRemove()}

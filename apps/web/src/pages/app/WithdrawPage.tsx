@@ -10,6 +10,7 @@ import {
   TransactionStatusBanner,
   WalletApprovalNotice,
 } from "../../components/vault/TransactionUI";
+import { FundsTabs } from "../../components/vault/FundsTabs";
 import { useAuth } from "../../context/AuthContext";
 import { useConfidentialBalance } from "../../hooks/useConfidentialBalance";
 import { useVault } from "../../hooks/useVault";
@@ -232,12 +233,13 @@ export function WithdrawPage({ onNavigate }: WithdrawPageProps) {
   };
 
   return (
-    <AppLayout title="Withdraw" currentPath="/app/withdraw" onNavigate={onNavigate}>
+    <AppLayout title="Funds" currentPath="/app/withdraw" onNavigate={onNavigate}>
       <AppPageContainer
-        title="Withdraw available funds"
-        subtitle="Withdraw only from your Available bucket. Your Protected reserve remains locked for beneficiaries."
+        title="Funds"
+        subtitle="Withdraw from your Available to withdraw balance. Protected for family funds stay locked. Testnet mode — mock assets have no real monetary value."
       >
         <div className="space-y-6 max-w-[760px]">
+          <FundsTabs active="withdraw" onNavigate={onNavigate} />
           {wrongNetwork && <NetworkMismatchNotice chainId={chainId} onSwitch={() => void switchNetwork()} />}
 
           {!vaultState.loading && !vault ? (
@@ -379,10 +381,14 @@ export function WithdrawPage({ onNavigate }: WithdrawPageProps) {
                     <TransactionReview
                       title="Review encrypted withdrawal transaction"
                       rows={[
+                        { label: "Action", value: "Withdraw available funds" },
+                        { label: "Network", value: "BNB Testnet" },
+                        { label: "Amount (local preview only)", value: `${prepared.amountDisplay} Vault dollars (testnet)` },
+                        { label: "Recipient (owner)", value: prepared.ownerAddress, mono: true },
+                      ]}
+                      technicalRows={[
                         { label: "Contract", value: `FamilyVault (${prepared.vaultAddress})`, mono: true },
                         { label: "Function", value: "withdrawAvailable(bytes32,bytes)", mono: true },
-                        { label: "Recipient (owner)", value: prepared.ownerAddress, mono: true },
-                        { label: "Amount (local preview only)", value: `${prepared.amountDisplay} cUSDCMock` },
                         { label: "Encrypted handle", value: truncateHandle(prepared.handle), mono: true },
                         { label: "BNB value", value: "0 tBNB" },
                       ]}

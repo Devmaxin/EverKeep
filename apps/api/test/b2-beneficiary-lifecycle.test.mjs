@@ -11,8 +11,13 @@ import { build } from "esbuild";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_PATH = path.resolve(__dirname, "..", "drizzle", "0000_initial_schema.sql");
 const MIGRATION_0001_PATH = path.resolve(__dirname, "..", "drizzle", "0001_notification_read_and_delivery.sql");
+const MIGRATION_0002_PATH = path.resolve(__dirname, "..", "drizzle", "0002_beneficiary_profiles_and_messages.sql");
 const MIGRATION_SQL =
-  fs.readFileSync(MIGRATION_PATH, "utf8") + "\n" + fs.readFileSync(MIGRATION_0001_PATH, "utf8");
+  fs.readFileSync(MIGRATION_PATH, "utf8") +
+  "\n" +
+  fs.readFileSync(MIGRATION_0001_PATH, "utf8") +
+  "\n" +
+  fs.readFileSync(MIGRATION_0002_PATH, "utf8");
 
 const OUT_DIR = path.resolve(__dirname, ".tmp-b2-bundle");
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -128,10 +133,28 @@ function makeEnv() {
 }
 
 async function req(env, urlPath, opts = {}) {
-  const res = await app.fetch(new Request(`${ORIGIN}${urlPath}`, opts), env, {
-    waitUntil() {},
-    passThroughOnException() {},
-  });
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, fInit) => {
+    const bodyStr = String(fInit?.body ?? "");
+    if (bodyStr.includes('"jsonrpc":"2.0"')) {
+      const payload = JSON.parse(bodyStr);
+      const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return prev(url, fInit);
+  };
+  let res;
+  try {
+    res = await app.fetch(new Request(`${ORIGIN}${urlPath}`, opts), env, {
+      waitUntil() {},
+      passThroughOnException() {},
+    });
+  } finally {
+    globalThis.fetch = prev;
+  }
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch {}
@@ -350,10 +373,24 @@ test("B2: resend invalidates old token, enforces rate limit, update resets verif
   sqliteDb
     .prepare("UPDATE beneficiary_email_verifications SET expires_at = ? WHERE beneficiary_id = ? AND invalidated_at IS NULL")
     .run(Math.floor(Date.now() / 1000) + 3600, beneId);
-  const delRes = await req(env, `/api/v1/vaults/mine/beneficiaries/${beneId}`, {
-    method: "DELETE",
-    headers: { Origin: ORIGIN, Cookie: auth.cookie, "X-CSRF-Token": auth.csrfToken },
-  });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const payload = JSON.parse(String(init?.body ?? "{}"));
+    const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  let delRes;
+  try {
+    delRes = await req(env, `/api/v1/vaults/mine/beneficiaries/${beneId}`, {
+      method: "DELETE",
+      headers: { Origin: ORIGIN, Cookie: auth.cookie, "X-CSRF-Token": auth.csrfToken },
+    });
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
   assert.equal(delRes.status, 200);
 
   const afterDel = await req(env, "/api/v1/email-verifications/confirm", {

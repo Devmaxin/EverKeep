@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { authRoutes } from "./auth/routes";
+import { beneficiaryProfileRoutes } from "./beneficiaries/profileRoutes";
 import { emailRoutes } from "./email/routes";
 import { vaultRoutes } from "./indexer/routes";
 import { checkInRoutes } from "./relayer/routes";
@@ -52,6 +53,9 @@ app.route("/", authRoutes);
 
 // M3 encrypted email, beneficiary verification, wallet-challenge, and webhook routes.
 app.route("/", emailRoutes);
+
+// Phase 4B owner-scoped beneficiary profile and encrypted personal-message routes.
+app.route("/", beneficiaryProfileRoutes);
 
 // M4 vault discovery, concrete-ABI sync, readiness, and independent tx tracking routes.
 app.route("/", vaultRoutes);

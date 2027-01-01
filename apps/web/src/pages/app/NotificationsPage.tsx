@@ -84,11 +84,11 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
   return (
     <AppLayout title="Notifications" currentPath="/app/notifications" onNavigate={onNavigate}>
       <AppPageContainer
-        title="Notification centre"
+        title="Notifications"
         subtitle={
           unreadCount > 0
-            ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}.`
-            : "Check-in reminders, grace-period alerts, and vault lifecycle updates."
+            ? `${unreadCount} unread update${unreadCount === 1 ? "" : "s"}.`
+            : "In-app reminders and vault updates. Outbound email delivery is not currently enabled."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">

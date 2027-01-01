@@ -12,7 +12,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_SQL =
   fs.readFileSync(path.resolve(__dirname, "..", "drizzle", "0000_initial_schema.sql"), "utf8") +
   "\n" +
-  fs.readFileSync(path.resolve(__dirname, "..", "drizzle", "0001_notification_read_and_delivery.sql"), "utf8");
+  fs.readFileSync(path.resolve(__dirname, "..", "drizzle", "0001_notification_read_and_delivery.sql"), "utf8") +
+  "\n" +
+  fs.readFileSync(path.resolve(__dirname, "..", "drizzle", "0002_beneficiary_profiles_and_messages.sql"), "utf8");
 
 const OUT_DIR = path.resolve(__dirname, ".tmp-b3-7-bundle");
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -113,10 +115,28 @@ function makeEnv(environment) {
 }
 
 async function req(env, urlPath, opts = {}) {
-  const res = await app.fetch(new Request(`${ORIGIN}${urlPath}`, opts), env, {
-    waitUntil() {},
-    passThroughOnException() {},
-  });
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, fInit) => {
+    const bodyStr = String(fInit?.body ?? "");
+    if (bodyStr.includes('"jsonrpc":"2.0"')) {
+      const payload = JSON.parse(bodyStr);
+      const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return prev(url, fInit);
+  };
+  let res;
+  try {
+    res = await app.fetch(new Request(`${ORIGIN}${urlPath}`, opts), env, {
+      waitUntil() {},
+      passThroughOnException() {},
+    });
+  } finally {
+    globalThis.fetch = prev;
+  }
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch {}
@@ -307,10 +327,23 @@ test("B3.7 excludes expired, invalidated, wiped, and inactive beneficiary tokens
   });
   assert.equal(afterPut.json.items.length, 1);
 
-  await req(env, `/api/v1/vaults/mine/beneficiaries/${id2}`, {
-    method: "DELETE",
-    headers: { Origin: ORIGIN, Cookie: auth.cookie, "X-CSRF-Token": auth.csrfToken },
-  });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const payload = JSON.parse(String(init?.body ?? "{}"));
+    const result = payload.method === "eth_chainId" ? "0x61" : `0x${"0".repeat(64)}`;
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    await req(env, `/api/v1/vaults/mine/beneficiaries/${id2}`, {
+      method: "DELETE",
+      headers: { Origin: ORIGIN, Cookie: auth.cookie, "X-CSRF-Token": auth.csrfToken },
+    });
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
   const afterDel = await req(env, "/api/v1/dev/local-verification-inbox", {
     method: "POST",
     headers: { Origin: ORIGIN, Cookie: auth.cookie, "X-CSRF-Token": auth.csrfToken },

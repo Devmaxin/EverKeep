@@ -8,9 +8,16 @@ import { truncateAddress } from "../../lib/wallet";
 interface BeneficiaryOverviewCardProps {
   beneficiaries: DashboardBeneficiary[];
   onNavigate: (path: string) => void;
+  loadError?: boolean;
+  onRetry?: () => void;
 }
 
-export function BeneficiaryOverviewCard({ beneficiaries, onNavigate }: BeneficiaryOverviewCardProps) {
+export function BeneficiaryOverviewCard({
+  beneficiaries,
+  onNavigate,
+  loadError = false,
+  onRetry,
+}: BeneficiaryOverviewCardProps) {
   const active = beneficiaries.filter((b) => b.isActive);
 
   return (
@@ -32,13 +39,22 @@ export function BeneficiaryOverviewCard({ beneficiaries, onNavigate }: Beneficia
         </Button>
       </div>
 
-      {active.length === 0 ? (
+      {loadError ? (
+        <div className="rounded-2xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-4 text-[13.5px] text-[var(--ek-ink-secondary)] space-y-3">
+          <p>We could not load your beneficiaries right now.</p>
+          {onRetry && (
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              Try again
+            </Button>
+          )}
+        </div>
+      ) : active.length === 0 ? (
         <EmptyState
           title="No beneficiaries added yet"
-          description="You can prepare up to five beneficiaries with encrypted share allocations when beneficiary management opens in the next milestone."
+          description="Add up to five beneficiaries and set their share percentages so your vault is ready to activate."
           action={
             <Button variant="secondary" size="sm" onClick={() => onNavigate("/app/beneficiaries")}>
-              Preview beneficiaries
+              Add beneficiaries
             </Button>
           }
         />
@@ -60,21 +76,16 @@ export function BeneficiaryOverviewCard({ beneficiaries, onNavigate }: Beneficia
               <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium">
                 <span
                   className={`rounded-full px-2.5 py-0.5 ${
-                    b.emailVerified
-                      ? "bg-[var(--ek-success-soft)] text-[var(--ek-success)]"
-                      : "bg-[var(--ek-warning-soft)] text-[var(--ek-warning)]"
-                  }`}
-                >
-                  {b.emailVerified ? "Verified" : "Pending verification"}
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 ${
                     b.confirmedOnchain
-                      ? "bg-[var(--ek-primary-soft)] text-[var(--ek-primary)]"
+                      ? "bg-[var(--ek-success-soft)] text-[var(--ek-success)]"
                       : "bg-[var(--ek-surface-muted)] text-[var(--ek-ink-secondary)]"
                   }`}
                 >
-                  {b.confirmedOnchain ? "Confirmed on-chain" : b.lifecycleStatus.replace(/_/g, " ")}
+                  {b.confirmedOnchain
+                    ? b.lifecycleStatus === "active"
+                      ? "Confirmed"
+                      : "Ready to activate"
+                    : "Not confirmed yet"}
                 </span>
               </div>
             </li>

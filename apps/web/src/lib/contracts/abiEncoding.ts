@@ -105,6 +105,44 @@ export interface ValidatedBeneficiaryAllocation {
  * Pure, integer-only allocation validator for FamilyVault.proposeBeneficiaries.
  * Plaintext BPS values remain strictly in browser memory.
  */
+/**
+ * Converts a percentage string (e.g. "50", "33.34") to exact integer basis points (1..10000)
+ * using integer-only string parsing (never floating-point multiplication).
+ * Returns null for invalid, zero, negative, >100%, or >2 decimal places.
+ */
+export function percentToBps(input: string): number | null {
+  const trimmed = String(input ?? "").trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(trimmed)) return null;
+  const [wholePart, fracPart = ""] = trimmed.split(".");
+  const bps = Number(wholePart) * 100 + Number(fracPart.padEnd(2, "0"));
+  if (!Number.isSafeInteger(bps) || bps <= 0 || bps > 10_000) return null;
+  return bps;
+}
+
+/**
+ * Formats an integer BPS value as a clean percentage string (e.g. 5000 -> "50", 3334 -> "33.34").
+ */
+export function bpsToPercentString(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const rem = Math.abs(bps % 100);
+  if (rem === 0) return String(whole);
+  return `${whole}.${String(rem).padStart(2, "0").replace(/0+$/, "")}`;
+}
+
+/**
+ * Splits 10,000 BPS (100%) evenly across `count` (1..5) beneficiaries.
+ * Any remainder basis points are distributed +1 each to the earliest entries
+ * so the returned array always sums to exactly 10,000 BPS.
+ */
+export function splitEvenlyBps(count: number): number[] {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_BENEFICIARIES) {
+    throw new Error(`Beneficiary count must be an integer between 1 and ${MAX_BENEFICIARIES}.`);
+  }
+  const base = Math.floor(10_000 / count);
+  const remainder = 10_000 - base * count;
+  return Array.from({ length: count }, (_, idx) => (idx < remainder ? base + 1 : base));
+}
+
 export function validateBeneficiaryAllocations(
   entries: BeneficiaryAllocationEntry[],
   ownerAddress: string | null | undefined,

@@ -175,7 +175,13 @@ export function BeneficiaryInspectPage({ onNavigate }: BeneficiaryInspectPagePro
 
   const handleToggleBalance = async () => {
     if (balance) {
-      setBalanceHidden((prev) => !prev);
+      // Clear decrypted plaintext immediately so re-revealing requires a fresh
+      // MetaMask EIP-712 signature and relayer decryption.
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setBalance(null);
+      setBalanceHidden(true);
+      setDecryptError(null);
       return;
     }
     if (!canInspectFunds || !inspection || !connectedWallet) return;
@@ -191,6 +197,8 @@ export function BeneficiaryInspectPage({ onNavigate }: BeneficiaryInspectPagePro
     abortRef.current = controller;
     const gen = generationRef.current;
 
+    setBalance(null);
+    setBalanceHidden(true);
     setDecrypting(true);
     setDecryptError(null);
 
@@ -206,6 +214,8 @@ export function BeneficiaryInspectPage({ onNavigate }: BeneficiaryInspectPagePro
       setBalanceHidden(false);
     } catch (err) {
       if (controller.signal.aborted || generationRef.current !== gen) return;
+      setBalance(null);
+      setBalanceHidden(true);
       const msg = err instanceof Error ? err.message : "";
       const lower = msg.toLowerCase();
       if (msg.includes("CHAIN_MISMATCH")) {
@@ -230,8 +240,8 @@ export function BeneficiaryInspectPage({ onNavigate }: BeneficiaryInspectPagePro
     <div className="min-h-screen bg-[var(--ek-bg)] text-[var(--ek-ink)]">
       <PageHero
         eyebrow="Beneficiary inspection"
-        title="Inspect inherited confidential funds."
-        subtitle="Account-free, read-only verification on BNB Smart Chain Testnet (Chain ID 97). No Everkeep account or wallet binding is required."
+        title="Check your family inheritance."
+        subtitle="Read-only verification on BNB Testnet. No Everkeep account is required. Testnet mode — mock assets have no real monetary value."
         onNavigate={onNavigate}
       />
 

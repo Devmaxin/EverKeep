@@ -1,4 +1,4 @@
-import { ChevronDown, LogOut, Shield, Unplug, User } from "lucide-react";
+import { ChevronDown, HelpCircle, LogOut, Shield, Unplug, User } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { truncateAddress } from "../../lib/wallet";
@@ -42,8 +42,14 @@ export function UserMenu({ onNavigate }: UserMenuProps) {
     setConfirmOpen(false);
     setOpen(false);
     if (ok) {
-      onNavigate("/app/connect");
+      onNavigate("/");
     }
+  };
+
+  const handleDisconnectWallet = async () => {
+    setOpen(false);
+    await disconnectWallet();
+    onNavigate("/app/connect");
   };
 
   return (
@@ -94,6 +100,18 @@ export function UserMenu({ onNavigate }: UserMenuProps) {
               <Shield size={16} />
               Security settings
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onNavigate("/app/help");
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] text-[var(--ek-ink-secondary)] hover:bg-[var(--ek-surface-muted)] hover:text-[var(--ek-ink)]"
+            >
+              <HelpCircle size={16} />
+              Help &amp; guides
+            </button>
             <div className="flex items-center justify-between px-3 py-2 text-[13.5px] text-[var(--ek-ink-secondary)]">
               <span>Appearance</span>
               <ThemeToggle />
@@ -101,14 +119,11 @@ export function UserMenu({ onNavigate }: UserMenuProps) {
           </div>
 
           <div className="border-t border-[var(--ek-border)] pt-1.5 space-y-0.5">
-            {walletSource === "walletconnect" && (
+            {displayAddress && (
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  void disconnectWallet();
-                }}
+                onClick={() => void handleDisconnectWallet()}
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] text-[var(--ek-ink-secondary)] hover:bg-[var(--ek-surface-muted)] hover:text-[var(--ek-ink)]"
               >
                 <Unplug size={16} />
@@ -127,6 +142,11 @@ export function UserMenu({ onNavigate }: UserMenuProps) {
               <LogOut size={16} />
               Sign out
             </button>
+            {walletSource !== "walletconnect" && (
+              <p className="px-3 pb-1.5 pt-1 text-[11px] leading-snug text-[var(--ek-ink-muted)]">
+                Disconnecting clears Everkeep&apos;s app connection. Manage extension-level permissions in MetaMask.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -134,7 +154,7 @@ export function UserMenu({ onNavigate }: UserMenuProps) {
       <ConfirmDialog
         open={confirmOpen}
         title="Sign out of Everkeep?"
-        description="Your backend session will be revoked securely. You can sign back in anytime by verifying ownership with MetaMask."
+        description="Your Everkeep session will end and sensitive in-memory state will be cleared. You will return to the landing page and can sign back in anytime."
         confirmLabel="Sign out"
         busy={signingOut}
         onConfirm={handleConfirmLogout}

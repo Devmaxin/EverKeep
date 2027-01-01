@@ -51,6 +51,10 @@ export function useVault(ownerAddress: string | null, enabled: boolean): UseVaul
     const controller = new AbortController();
     const currentReq = ++reqIdRef.current;
 
+    // Immediately clear previous account's vault data so it never flashes under a new account.
+    setVault(null);
+    setOnChainSummary(null);
+    setLiveState(null);
     setLoading(true);
     setRpcUnavailable(false);
     setBackendUnavailable(false);

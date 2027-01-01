@@ -23,7 +23,7 @@ const HELP_RESOURCES = [
   {
     icon: HelpCircle,
     title: "Frequently asked questions",
-    description: "Answers on vaults, cUSDCMock, beneficiaries, check-ins, grace periods, and succession.",
+    description: "Plain answers on vaults, Vault dollars (testnet), beneficiaries, check-ins, grace periods, and release.",
     path: "/faq",
     cta: "Browse FAQ",
   },

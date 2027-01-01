@@ -1,4 +1,5 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, Info, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, Info, ShieldAlert } from "lucide-react";
+import { useId, useState } from "react";
 import { explorerTxUrl } from "../../lib/contracts/constants";
 import type { TxLifecycleState } from "../../lib/contracts/txLifecycle";
 import { Button } from "../ui/Button";
@@ -39,13 +40,27 @@ export function NetworkMismatchNotice({
   );
 }
 
+export interface TransactionReviewRow {
+  label: string;
+  value: string;
+  mono?: boolean;
+}
+
 export function TransactionReview({
   title,
   rows,
+  technicalRows,
+  technicalLabel = "Technical details",
 }: {
   title: string;
-  rows: Array<{ label: string; value: string; mono?: boolean }>;
+  rows: TransactionReviewRow[];
+  technicalRows?: TransactionReviewRow[];
+  technicalLabel?: string;
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
+  const hasTechnical = Boolean(technicalRows && technicalRows.length > 0);
+
   return (
     <div className="ek-panel-enter rounded-2xl border border-[var(--ek-border)] bg-[var(--ek-bg)] p-5">
       <h4 className="text-[13.5px] font-semibold text-[var(--ek-ink)]">{title}</h4>
@@ -63,6 +78,48 @@ export function TransactionReview({
           </div>
         ))}
       </dl>
+
+      {hasTechnical && (
+        <div className="mt-3 border-t border-[var(--ek-border)] pt-3">
+          <button
+            type="button"
+            aria-expanded={detailsOpen}
+            aria-controls={detailsId}
+            onClick={() => setDetailsOpen((prev) => !prev)}
+            className="inline-flex w-full items-center justify-between rounded-lg py-1 text-left text-[12.5px] font-medium text-[var(--ek-ink-secondary)] transition-colors hover:text-[var(--ek-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ek-primary)]"
+          >
+            <span>{technicalLabel}</span>
+            <ChevronDown
+              size={15}
+              aria-hidden="true"
+              className={`shrink-0 transition-transform ${detailsOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+
+          {detailsOpen && (
+            <dl
+              id={detailsId}
+              className="mt-2 divide-y divide-[var(--ek-border)] rounded-xl border border-[var(--ek-border)] bg-[var(--ek-surface)] px-3.5 text-[12.5px]"
+            >
+              {technicalRows!.map((row) => (
+                <div
+                  key={row.label}
+                  className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <dt className="text-[var(--ek-ink-muted)]">{row.label}</dt>
+                  <dd
+                    className={`break-all font-medium text-[var(--ek-ink)] sm:text-right ${
+                      row.mono ? "font-mono-tech text-[12px]" : ""
+                    }`}
+                  >
+                    {row.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      )}
     </div>
   );
 }

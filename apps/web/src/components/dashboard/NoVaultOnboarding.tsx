@@ -12,27 +12,27 @@ interface NoVaultOnboardingProps {
 const STEPS = [
   {
     icon: ShieldCheck,
-    title: "Dedicated FamilyVault",
+    title: "Dedicated family vault",
     description:
-      "Deploy your own non-upgradeable vault smart contract on BNB Smart Chain Testnet — isolated from every other user.",
+      "Create your own vault on BNB Testnet that only your wallet controls — separate from every other user.",
   },
   {
     icon: Lock,
-    title: "Confidential funding",
+    title: "Private funding",
     description:
-      "Fund with ERC-7984 cUSDCMock tokens split into Protected and Available buckets using Zama FHE encryption.",
+      "Add Vault dollars (testnet) split into Protected for family and Available to withdraw using private encryption.",
   },
   {
     icon: Users,
-    title: "Prepared beneficiaries",
+    title: "Beneficiaries & shares",
     description:
-      "Designate up to five beneficiaries with encrypted basis-point shares verified without exposing amounts on-chain.",
+      "Add up to five beneficiaries and set their share percentages without revealing individual amounts publicly.",
   },
   {
     icon: CalendarClock,
     title: "Periodic check-ins",
     description:
-      "Stay active with simple check-ins and automated reminders. If missed past the grace period, atomic succession triggers.",
+      "Stay active with simple check-ins. If you miss both the check-in window and grace period, succession becomes eligible.",
   },
 ];
 
@@ -46,15 +46,14 @@ export function NoVaultOnboarding({
       <section className="rounded-3xl border border-[var(--ek-border)] bg-[var(--ek-surface)] p-7 shadow-sm sm:p-10">
         <div className="max-w-[680px]">
           <span className="inline-flex items-center gap-2 rounded-full bg-[var(--ek-primary-soft)] px-3 py-1 font-mono-tech text-[11.5px] font-medium text-[var(--ek-primary)]">
-            No vault deployed yet
+            No vault yet
           </span>
           <h3 className="mt-4 font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.03em] text-[var(--ek-ink)] sm:text-[36px]">
             Your family&apos;s protection starts here.
           </h3>
           <p className="mt-3.5 text-[15.5px] leading-[1.68] text-[var(--ek-ink-secondary)]">
-            Your wallet is connected and verified on BNB Smart Chain Testnet. No FamilyVault is associated with this
-            account yet. When you are ready, you can prepare your dedicated vault and review every setting before
-            submitting a transaction.
+            Your wallet is signed in on BNB Testnet. No family vault is linked to this account yet. Review every
+            setting before approving the creation transaction in your wallet.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -68,7 +67,7 @@ export function NoVaultOnboarding({
           </div>
 
           <p className="mt-4 text-[12.5px] text-[var(--ek-ink-muted)]">
-            Opening setup will not deploy a contract or request a wallet transaction in this milestone.
+            Testnet mode — mock assets have no real monetary value.
           </p>
         </div>
 
@@ -94,7 +93,7 @@ export function NoVaultOnboarding({
 
       <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-[var(--ek-border)] bg-[var(--ek-surface)] px-5 py-4 text-[13px] text-[var(--ek-ink-secondary)] sm:flex-row sm:items-center">
         <div>
-          <span className="font-medium text-[var(--ek-ink)]">Active M7 VaultFactory:</span>{" "}
+          <span className="font-medium text-[var(--ek-ink)]">Vault creator contract:</span>{" "}
           <a
             href={explorerAddressUrl(CURRENT_VAULT_FACTORY_ADDRESS)}
             target="_blank"
@@ -106,10 +105,10 @@ export function NoVaultOnboarding({
         </div>
         <span className="font-mono-tech text-[12px] text-[var(--ek-ink-muted)]">
           {rpcUnavailable
-            ? "Chain 97 RPC check unavailable"
+            ? "BNB Testnet check unavailable"
             : onChainVaultCount !== null
-              ? `Chain 97 · vaultCount: ${onChainVaultCount}`
-              : "Chain 97 · BNB Smart Chain Testnet"}
+              ? `BNB Testnet · ${onChainVaultCount} vaults created`
+              : "BNB Testnet"}
         </span>
       </div>
     </div>

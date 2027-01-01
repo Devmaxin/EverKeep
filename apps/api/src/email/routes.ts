@@ -9,6 +9,7 @@ import {
   recoverPersonalSignAddress,
   sha256Hex,
 } from "../auth/crypto";
+import { requireVaultNotExecutedOnchain } from "../beneficiaries/profileRoutes";
 import { errorResponse, requireSessionAndCsrf, type AuthAppEnv } from "../auth/routes";
 import {
   aesGcmDecrypt,
@@ -22,6 +23,16 @@ import {
   normalizeEmail,
   verifTokenAad,
 } from "../crypto/envelope";
+import {
+  decryptBeneficiaryName,
+  encryptBeneficiaryMessage,
+  encryptBeneficiaryName,
+  MAX_BENEFICIARY_NAME_LENGTH,
+  MAX_PERSONAL_MESSAGE_LENGTH,
+  normalizeBeneficiaryName,
+  normalizePersonalMessage,
+  ProfileConfigError,
+} from "../crypto/messageEnvelope";
 import { consumeRateLimitBucket } from "../db/rate-limit";
 import { EXPECTED_CHAIN_ID } from "../env";
 import { verifySvixWebhook } from "../notifications/resend";
@@ -557,19 +568,23 @@ emailRoutes.get("/api/v1/vaults/mine/beneficiaries", async (c) => {
   if (denied) return denied;
 
   const session = c.get("session");
-  const vault = await c.env.DB.prepare(`SELECT id FROM vaults WHERE owner_user_id = ?1 LIMIT 1`)
+  const vault = await c.env.DB.prepare(`SELECT id, status FROM vaults WHERE owner_user_id = ?1 LIMIT 1`)
     .bind(session.user_id)
-    .first<{ id: string }>();
+    .first<{ id: string; status: string }>();
   if (!vault) {
     return c.json({ items: [] }, 200);
   }
 
   const rows = await c.env.DB.prepare(
-    `SELECT id, wallet_address, position, email_ciphertext, email_iv, email_tag, email_key_version,
-            email_verified_at, wallet_bound_at, confirmed_onchain, lifecycle_status, is_active
-     FROM beneficiaries
-     WHERE vault_id = ?1
-     ORDER BY is_active DESC, position ASC`,
+    `SELECT b.id, b.wallet_address, b.position, b.email_ciphertext, b.email_iv, b.email_tag, b.email_key_version,
+            b.name_ciphertext, b.name_iv, b.name_tag, b.name_key_version,
+            b.email_verified_at, b.wallet_bound_at, b.confirmed_onchain, b.lifecycle_status, b.is_active,
+            m.id AS message_id, m.updated_at AS message_updated_at
+     FROM beneficiaries b
+     LEFT JOIN beneficiary_messages m
+       ON m.beneficiary_id = b.id AND m.vault_id = b.vault_id
+     WHERE b.vault_id = ?1
+     ORDER BY b.is_active DESC, b.position ASC`,
   )
     .bind(vault.id)
     .all<{
@@ -580,33 +595,64 @@ emailRoutes.get("/api/v1/vaults/mine/beneficiaries", async (c) => {
       email_iv: unknown;
       email_tag: unknown;
       email_key_version: number;
+      name_ciphertext: unknown;
+      name_iv: unknown;
+      name_tag: unknown;
+      name_key_version: number | null;
       email_verified_at: number | null;
       wallet_bound_at: number | null;
       confirmed_onchain: number;
       lifecycle_status: string;
       is_active: number;
+      message_id: string | null;
+      message_updated_at: number | null;
     }>();
 
   const items = await Promise.all(
-    rows.results.map(async (r) => ({
-      id: r.id,
-      walletAddress: r.wallet_address,
-      position: r.position,
-      emailMasked: await safeMaskStoredEmail(
-        c.env,
-        "beneficiaries",
-        r.id,
-        r.email_ciphertext,
-        r.email_iv,
-        r.email_tag,
-        r.email_key_version,
-      ),
-      emailVerified: r.email_verified_at !== null,
-      walletBound: r.wallet_bound_at !== null,
-      confirmedOnchain: r.confirmed_onchain === 1,
-      lifecycleStatus: r.lifecycle_status,
-      isActive: r.is_active === 1,
-    })),
+    rows.results.map(async (r) => {
+      const hasName = r.name_ciphertext !== null && r.name_iv !== null && r.name_tag !== null;
+      let fullName: string | null = null;
+      let nameUnavailable = false;
+      if (hasName) {
+        try {
+          fullName = await decryptBeneficiaryName(
+            c.env,
+            r.id,
+            r.name_ciphertext,
+            r.name_iv,
+            r.name_tag,
+            r.name_key_version,
+          );
+        } catch {
+          nameUnavailable = true;
+        }
+      }
+      return {
+        id: r.id,
+        walletAddress: r.wallet_address,
+        position: r.position,
+        emailMasked: await safeMaskStoredEmail(
+          c.env,
+          "beneficiaries",
+          r.id,
+          r.email_ciphertext,
+          r.email_iv,
+          r.email_tag,
+          r.email_key_version,
+        ),
+        emailVerified: r.email_verified_at !== null,
+        walletBound: r.wallet_bound_at !== null,
+        confirmedOnchain: r.confirmed_onchain === 1,
+        lifecycleStatus: r.lifecycle_status,
+        isActive: r.is_active === 1,
+        hasName,
+        fullName,
+        nameUnavailable,
+        hasMessage: r.message_id !== null,
+        messageUpdatedAt: r.message_updated_at ?? null,
+        vaultStatus: vault.status,
+      };
+    }),
   );
 
   c.header("Cache-Control", "no-store");
@@ -618,12 +664,23 @@ emailRoutes.post("/api/v1/vaults/mine/beneficiaries", async (c) => {
   if (denied) return denied;
 
   const session = c.get("session");
-  const vault = await c.env.DB.prepare(`SELECT id, beneficiary_count FROM vaults WHERE owner_user_id = ?1 LIMIT 1`)
+  const vault = await c.env.DB.prepare(
+    `SELECT id, vault_address, status, beneficiary_count FROM vaults WHERE owner_user_id = ?1 LIMIT 1`,
+  )
     .bind(session.user_id)
-    .first<{ id: string; beneficiary_count: number }>();
+    .first<{ id: string; vault_address: string; status: string; beneficiary_count: number }>();
   if (!vault) {
     return errorResponse(c, 404, "NOT_FOUND", "No vault registered for this account.");
   }
+
+  const locked = await requireVaultNotExecutedOnchain(
+    c,
+    c.env,
+    vault.vault_address,
+    vault.status,
+    "Beneficiaries",
+  );
+  if (locked) return locked;
 
   let body: Record<string, unknown>;
   try {
@@ -638,6 +695,36 @@ emailRoutes.post("/api/v1/vaults/mine/beneficiaries", async (c) => {
   if (!walletAddress || !email || typeof position !== "number" || !Number.isInteger(position) || position < 0 || position > 4) {
     return errorResponse(c, 400, "VALIDATION_ERROR", "Valid walletAddress, email, and position (0..4) required.");
   }
+
+  // Optional Phase 4B profile fields (validated strictly when provided).
+  const hasFullNameInput = body.fullName !== undefined && body.fullName !== null;
+  let normalizedFullName: string | null = null;
+  if (hasFullNameInput) {
+    normalizedFullName = normalizeBeneficiaryName(body.fullName);
+    if (!normalizedFullName) {
+      return errorResponse(
+        c,
+        400,
+        "VALIDATION_ERROR",
+        `Beneficiary full name must be between 1 and ${MAX_BENEFICIARY_NAME_LENGTH} characters.`,
+      );
+    }
+  }
+
+  const hasMessageInput = body.personalMessage !== undefined && body.personalMessage !== null;
+  let normalizedMessage: string | null = null;
+  if (hasMessageInput) {
+    normalizedMessage = normalizePersonalMessage(body.personalMessage);
+    if (normalizedMessage === null) {
+      return errorResponse(
+        c,
+        400,
+        "VALIDATION_ERROR",
+        `Personal message must be a valid string of at most ${MAX_PERSONAL_MESSAGE_LENGTH} characters.`,
+      );
+    }
+  }
+  const hasNonEmptyMessage = normalizedMessage !== null && normalizedMessage.trim().length > 0;
 
   // Server-side self-beneficiary invariant: never allow the authenticated owner wallet as a beneficiary.
   if (walletAddress === normalizeWalletAddress(session.wallet_address)) {
@@ -694,89 +781,135 @@ emailRoutes.post("/api/v1/vaults/mine/beneficiaries", async (c) => {
   const rawToken = randomHex(32);
   const tokenHash = await sha256Hex(rawToken);
   let deliveryEnv: Awaited<ReturnType<typeof aesGcmEncrypt>>;
+  let nameEnv: Awaited<ReturnType<typeof encryptBeneficiaryName>> | null = null;
+  let messageEnv: Awaited<ReturnType<typeof encryptBeneficiaryMessage>> | null = null;
   try {
     deliveryEnv = await aesGcmEncrypt(
       verifKeyHex,
       rawToken,
       verifTokenAad("beneficiary_email_verifications", verifId, beneId, verifKeyVer),
     );
-  } catch {
+    if (normalizedFullName) {
+      nameEnv = await encryptBeneficiaryName(c.env, beneId, normalizedFullName);
+    }
+    if (hasNonEmptyMessage && normalizedMessage) {
+      messageEnv = await encryptBeneficiaryMessage(c.env, vault.id, beneId, normalizedMessage);
+    }
+  } catch (err) {
+    if (err instanceof ProfileConfigError) {
+      return errorResponse(c, 503, "QUOTA_DEGRADED", "Profile encryption configuration unavailable.");
+    }
     return errorResponse(c, 503, "QUOTA_DEGRADED", "Encryption configuration unavailable.");
   }
   const jobId = crypto.randomUUID();
+  const messageId = messageEnv ? crypto.randomUUID() : null;
+
+  const insertStmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO beneficiaries (
+         id, vault_id, wallet_address, position,
+         email_ciphertext, email_iv, email_tag, email_hmac,
+         email_key_version, hmac_key_version,
+         name_ciphertext, name_iv, name_tag, name_key_version,
+         lifecycle_status, is_active, confirmed_onchain,
+         created_at, updated_at
+       )
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'email_pending', 1, 0, ?15, ?15
+       WHERE (SELECT COUNT(*) FROM beneficiaries WHERE vault_id = ?2 AND is_active = 1) < ?16
+         AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?2 AND v.owner_user_id = ?17 AND v.status != 'executed')`,
+    ).bind(
+      beneId,
+      vault.id,
+      walletAddress,
+      position,
+      emailEnv.ciphertext,
+      emailEnv.iv,
+      emailEnv.tag,
+      emailHmac,
+      emailKeyVer,
+      hmacKeyVer,
+      nameEnv ? nameEnv.ciphertext : null,
+      nameEnv ? nameEnv.iv : null,
+      nameEnv ? nameEnv.tag : null,
+      nameEnv ? nameEnv.keyVersion : null,
+      now,
+      MAX_BENEFICIARIES,
+      session.user_id,
+    ),
+    c.env.DB.prepare(
+      `UPDATE vaults
+       SET beneficiary_count = (SELECT COUNT(*) FROM beneficiaries WHERE vault_id = ?1 AND is_active = 1),
+           updated_at = ?2
+       WHERE id = ?1`,
+    ).bind(vault.id, now),
+    c.env.DB.prepare(
+      `INSERT INTO beneficiary_email_verifications (
+         id, beneficiary_id, vault_id, email_hmac, hmac_key_version, token_hash,
+         delivery_token_ciphertext, delivery_token_iv, delivery_token_tag,
+         delivery_token_enc_key_version, delivery_token_wiped_at,
+         expires_at, created_at
+       )
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12
+       WHERE EXISTS (SELECT 1 FROM beneficiaries WHERE id = ?2 AND vault_id = ?3 AND is_active = 1)`,
+    ).bind(
+      verifId,
+      beneId,
+      vault.id,
+      emailHmac,
+      hmacKeyVer,
+      tokenHash,
+      deliveryEnv.ciphertext,
+      deliveryEnv.iv,
+      deliveryEnv.tag,
+      verifKeyVer,
+      now + EMAIL_VERIF_TTL_SECONDS,
+      now,
+    ),
+    c.env.DB.prepare(
+      `INSERT INTO background_jobs (
+         id, job_type, dedupe_key, payload_json, status,
+         attempts, max_attempts, next_dispatch_at, next_run_at,
+         created_at, updated_at
+       )
+       SELECT ?1, 'email_dispatch', ?2, ?3, 'pending', 0, 5, ?4, ?4, ?4, ?4
+       WHERE EXISTS (SELECT 1 FROM beneficiary_email_verifications WHERE id = ?5)`,
+    ).bind(
+      jobId,
+      `bene_email_verif:${verifId}`,
+      JSON.stringify({ table: "beneficiary_email_verifications", verificationId: verifId }),
+      now,
+      verifId,
+    ),
+  ];
+
+  if (messageEnv && messageId) {
+    insertStmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO beneficiary_messages (
+           id, vault_id, beneficiary_id,
+           message_ciphertext, message_iv, message_tag,
+           message_key_version, encryption_scheme,
+           created_at, updated_at
+         )
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9
+         WHERE EXISTS (SELECT 1 FROM beneficiaries WHERE id = ?3 AND vault_id = ?2 AND is_active = 1)`,
+      ).bind(
+        messageId,
+        vault.id,
+        beneId,
+        messageEnv.ciphertext,
+        messageEnv.iv,
+        messageEnv.tag,
+        messageEnv.keyVersion,
+        messageEnv.scheme,
+        now,
+      ),
+    );
+  }
 
   let batchRes: D1Result[];
   try {
-    batchRes = await c.env.DB.batch([
-      c.env.DB.prepare(
-        `INSERT INTO beneficiaries (
-           id, vault_id, wallet_address, position,
-           email_ciphertext, email_iv, email_tag, email_hmac,
-           email_key_version, hmac_key_version,
-           lifecycle_status, is_active, confirmed_onchain,
-           created_at, updated_at
-         )
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'email_pending', 1, 0, ?11, ?11
-         WHERE (SELECT COUNT(*) FROM beneficiaries WHERE vault_id = ?2 AND is_active = 1) < ?12`,
-      ).bind(
-        beneId,
-        vault.id,
-        walletAddress,
-        position,
-        emailEnv.ciphertext,
-        emailEnv.iv,
-        emailEnv.tag,
-        emailHmac,
-        emailKeyVer,
-        hmacKeyVer,
-        now,
-        MAX_BENEFICIARIES,
-      ),
-      c.env.DB.prepare(
-        `UPDATE vaults
-         SET beneficiary_count = (SELECT COUNT(*) FROM beneficiaries WHERE vault_id = ?1 AND is_active = 1),
-             updated_at = ?2
-         WHERE id = ?1`,
-      ).bind(vault.id, now),
-      c.env.DB.prepare(
-        `INSERT INTO beneficiary_email_verifications (
-           id, beneficiary_id, vault_id, email_hmac, hmac_key_version, token_hash,
-           delivery_token_ciphertext, delivery_token_iv, delivery_token_tag,
-           delivery_token_enc_key_version, delivery_token_wiped_at,
-           expires_at, created_at
-         )
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12
-         WHERE EXISTS (SELECT 1 FROM beneficiaries WHERE id = ?2 AND vault_id = ?3 AND is_active = 1)`,
-      ).bind(
-        verifId,
-        beneId,
-        vault.id,
-        emailHmac,
-        hmacKeyVer,
-        tokenHash,
-        deliveryEnv.ciphertext,
-        deliveryEnv.iv,
-        deliveryEnv.tag,
-        verifKeyVer,
-        now + EMAIL_VERIF_TTL_SECONDS,
-        now,
-      ),
-      c.env.DB.prepare(
-        `INSERT INTO background_jobs (
-           id, job_type, dedupe_key, payload_json, status,
-           attempts, max_attempts, next_dispatch_at, next_run_at,
-           created_at, updated_at
-         )
-         SELECT ?1, 'email_dispatch', ?2, ?3, 'pending', 0, 5, ?4, ?4, ?4, ?4
-         WHERE EXISTS (SELECT 1 FROM beneficiary_email_verifications WHERE id = ?5)`,
-      ).bind(
-        jobId,
-        `bene_email_verif:${verifId}`,
-        JSON.stringify({ table: "beneficiary_email_verifications", verificationId: verifId }),
-        now,
-        verifId,
-      ),
-    ]);
+    batchRes = await c.env.DB.batch(insertStmts);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("UNIQUE")) {
@@ -807,6 +940,11 @@ emailRoutes.post("/api/v1/vaults/mine/beneficiaries", async (c) => {
       confirmedOnchain: false,
       lifecycleStatus: "email_pending",
       isActive: true,
+      hasName: Boolean(nameEnv),
+      fullName: normalizedFullName,
+      nameUnavailable: false,
+      hasMessage: Boolean(messageEnv),
+      messageUpdatedAt: messageEnv ? now : null,
     },
     201,
   );
@@ -819,18 +957,34 @@ emailRoutes.put("/api/v1/vaults/mine/beneficiaries/:id", async (c) => {
   const session = c.get("session");
   const beneId = c.req.param("id");
   const bene = await c.env.DB.prepare(
-    `SELECT b.id, b.vault_id, b.wallet_address, b.position
+    `SELECT b.id, b.vault_id, b.wallet_address, b.position, v.vault_address, v.status AS vault_status
      FROM beneficiaries b
      INNER JOIN vaults v ON v.id = b.vault_id
      WHERE b.id = ?1 AND v.owner_user_id = ?2 AND b.is_active = 1
      LIMIT 1`,
   )
     .bind(beneId, session.user_id)
-    .first<{ id: string; vault_id: string; wallet_address: string; position: number }>();
+    .first<{
+      id: string;
+      vault_id: string;
+      wallet_address: string;
+      position: number;
+      vault_address: string;
+      vault_status: string;
+    }>();
 
   if (!bene) {
     return errorResponse(c, 404, "NOT_FOUND", "Active beneficiary not found.");
   }
+
+  const locked = await requireVaultNotExecutedOnchain(
+    c,
+    c.env,
+    bene.vault_address,
+    bene.vault_status,
+    "Beneficiaries",
+  );
+  if (locked) return locked;
 
   let body: Record<string, unknown>;
   try {
@@ -891,14 +1045,15 @@ emailRoutes.put("/api/v1/vaults/mine/beneficiaries/:id", async (c) => {
   const jobId = crypto.randomUUID();
 
   try {
-    await c.env.DB.batch([
+    const batchRes = await c.env.DB.batch([
       c.env.DB.prepare(
         `UPDATE beneficiaries
          SET email_ciphertext = ?1, email_iv = ?2, email_tag = ?3,
              email_hmac = ?4, email_key_version = ?5, hmac_key_version = ?6,
              email_verified_at = NULL, wallet_bound_at = NULL, confirmed_onchain = 0,
              lifecycle_status = 'email_pending', updated_at = ?7
-         WHERE id = ?8 AND vault_id = ?9 AND is_active = 1`,
+         WHERE id = ?8 AND vault_id = ?9 AND is_active = 1
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?9 AND v.owner_user_id = ?10 AND v.status != 'executed')`,
       ).bind(
         emailEnv.ciphertext,
         emailEnv.iv,
@@ -909,26 +1064,31 @@ emailRoutes.put("/api/v1/vaults/mine/beneficiaries/:id", async (c) => {
         now,
         bene.id,
         bene.vault_id,
+        session.user_id,
       ),
       c.env.DB.prepare(
         `UPDATE beneficiary_email_verifications
          SET invalidated_at = COALESCE(invalidated_at, ?1),
              delivery_token_ciphertext = NULL, delivery_token_iv = NULL, delivery_token_tag = NULL,
              delivery_token_wiped_at = COALESCE(delivery_token_wiped_at, ?1)
-         WHERE beneficiary_id = ?2 AND consumed_at IS NULL AND invalidated_at IS NULL`,
-      ).bind(now, bene.id),
+         WHERE beneficiary_id = ?2 AND consumed_at IS NULL AND invalidated_at IS NULL
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?3 AND v.owner_user_id = ?4 AND v.status != 'executed')`,
+      ).bind(now, bene.id, bene.vault_id, session.user_id),
       c.env.DB.prepare(
         `UPDATE beneficiary_wallet_challenges
          SET invalidated_at = COALESCE(invalidated_at, ?1)
-         WHERE beneficiary_id = ?2 AND verified_at IS NULL AND invalidated_at IS NULL`,
-      ).bind(now, bene.id),
+         WHERE beneficiary_id = ?2 AND verified_at IS NULL AND invalidated_at IS NULL
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?3 AND v.owner_user_id = ?4 AND v.status != 'executed')`,
+      ).bind(now, bene.id, bene.vault_id, session.user_id),
       c.env.DB.prepare(
         `INSERT INTO beneficiary_email_verifications (
            id, beneficiary_id, vault_id, email_hmac, hmac_key_version, token_hash,
            delivery_token_ciphertext, delivery_token_iv, delivery_token_tag,
            delivery_token_enc_key_version, delivery_token_wiped_at,
            expires_at, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12)`,
+         )
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12
+         WHERE EXISTS (SELECT 1 FROM beneficiaries b INNER JOIN vaults v ON v.id = b.vault_id WHERE b.id = ?2 AND b.vault_id = ?3 AND b.is_active = 1 AND v.owner_user_id = ?13 AND v.status != 'executed')`,
       ).bind(
         verifId,
         bene.id,
@@ -942,20 +1102,32 @@ emailRoutes.put("/api/v1/vaults/mine/beneficiaries/:id", async (c) => {
         verifKeyVer,
         now + EMAIL_VERIF_TTL_SECONDS,
         now,
+        session.user_id,
       ),
       c.env.DB.prepare(
         `INSERT INTO background_jobs (
            id, job_type, dedupe_key, payload_json, status,
            attempts, max_attempts, next_dispatch_at, next_run_at,
            created_at, updated_at
-         ) VALUES (?1, 'email_dispatch', ?2, ?3, 'pending', 0, 5, ?4, ?4, ?4, ?4)`,
+         )
+         SELECT ?1, 'email_dispatch', ?2, ?3, 'pending', 0, 5, ?4, ?4, ?4, ?4
+         WHERE EXISTS (SELECT 1 FROM beneficiary_email_verifications WHERE id = ?5)`,
       ).bind(
         jobId,
         `bene_email_verif:${verifId}`,
         JSON.stringify({ table: "beneficiary_email_verifications", verificationId: verifId }),
         now,
+        verifId,
       ),
     ]);
+    if ((batchRes[0]?.meta?.changes ?? 0) !== 1) {
+      return errorResponse(
+        c,
+        409,
+        "VALIDATION_ERROR",
+        "Beneficiary email could not be updated because the vault or beneficiary state changed.",
+      );
+    }
   } catch {
     return errorResponse(c, 503, "QUOTA_DEGRADED", "Unable to update beneficiary.");
   }
@@ -977,46 +1149,71 @@ emailRoutes.delete("/api/v1/vaults/mine/beneficiaries/:id", async (c) => {
   const session = c.get("session");
   const beneId = c.req.param("id");
   const bene = await c.env.DB.prepare(
-    `SELECT b.id, b.vault_id
+    `SELECT b.id, b.vault_id, v.vault_address, v.status AS vault_status
      FROM beneficiaries b
      INNER JOIN vaults v ON v.id = b.vault_id
      WHERE b.id = ?1 AND v.owner_user_id = ?2 AND b.is_active = 1
      LIMIT 1`,
   )
     .bind(beneId, session.user_id)
-    .first<{ id: string; vault_id: string }>();
+    .first<{ id: string; vault_id: string; vault_address: string; vault_status: string }>();
 
   if (!bene) {
     return errorResponse(c, 404, "NOT_FOUND", "Active beneficiary not found.");
   }
 
+  const locked = await requireVaultNotExecutedOnchain(
+    c,
+    c.env,
+    bene.vault_address,
+    bene.vault_status,
+    "Beneficiaries",
+  );
+  if (locked) return locked;
+
   const now = nowSeconds();
   try {
-    await c.env.DB.batch([
+    const batchRes = await c.env.DB.batch([
       c.env.DB.prepare(
         `UPDATE beneficiaries
          SET is_active = 0, confirmed_onchain = 0, lifecycle_status = 'removed', updated_at = ?1
-         WHERE id = ?2 AND vault_id = ?3 AND is_active = 1`,
-      ).bind(now, bene.id, bene.vault_id),
+         WHERE id = ?2 AND vault_id = ?3 AND is_active = 1
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?3 AND v.owner_user_id = ?4 AND v.status != 'executed')`,
+      ).bind(now, bene.id, bene.vault_id, session.user_id),
+      c.env.DB.prepare(
+        `DELETE FROM beneficiary_messages
+         WHERE beneficiary_id = ?1 AND vault_id = ?2
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?2 AND v.owner_user_id = ?3 AND v.status != 'executed')`,
+      ).bind(bene.id, bene.vault_id, session.user_id),
       c.env.DB.prepare(
         `UPDATE beneficiary_email_verifications
          SET invalidated_at = COALESCE(invalidated_at, ?1),
              delivery_token_ciphertext = NULL, delivery_token_iv = NULL, delivery_token_tag = NULL,
              delivery_token_wiped_at = COALESCE(delivery_token_wiped_at, ?1)
-         WHERE beneficiary_id = ?2 AND (invalidated_at IS NULL OR delivery_token_wiped_at IS NULL)`,
-      ).bind(now, bene.id),
+         WHERE beneficiary_id = ?2 AND (invalidated_at IS NULL OR delivery_token_wiped_at IS NULL)
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?3 AND v.owner_user_id = ?4 AND v.status != 'executed')`,
+      ).bind(now, bene.id, bene.vault_id, session.user_id),
       c.env.DB.prepare(
         `UPDATE beneficiary_wallet_challenges
          SET invalidated_at = COALESCE(invalidated_at, ?1)
-         WHERE beneficiary_id = ?2 AND verified_at IS NULL AND invalidated_at IS NULL`,
-      ).bind(now, bene.id),
+         WHERE beneficiary_id = ?2 AND verified_at IS NULL AND invalidated_at IS NULL
+           AND EXISTS (SELECT 1 FROM vaults v WHERE v.id = ?3 AND v.owner_user_id = ?4 AND v.status != 'executed')`,
+      ).bind(now, bene.id, bene.vault_id, session.user_id),
       c.env.DB.prepare(
         `UPDATE vaults
          SET beneficiary_count = (SELECT COUNT(*) FROM beneficiaries WHERE vault_id = ?1 AND is_active = 1),
              updated_at = ?2
-         WHERE id = ?1`,
-      ).bind(bene.vault_id, now),
+         WHERE id = ?1 AND owner_user_id = ?3 AND status != 'executed'`,
+      ).bind(bene.vault_id, now, session.user_id),
     ]);
+    if ((batchRes[0]?.meta?.changes ?? 0) !== 1) {
+      return errorResponse(
+        c,
+        409,
+        "VALIDATION_ERROR",
+        "Beneficiary could not be removed because the vault or beneficiary state changed.",
+      );
+    }
   } catch {
     return errorResponse(c, 503, "QUOTA_DEGRADED", "Unable to remove beneficiary.");
   }

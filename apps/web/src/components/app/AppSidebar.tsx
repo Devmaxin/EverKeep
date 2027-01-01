@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import { Logo } from "../Logo";
-import { APP_NAV_ITEMS } from "./navItems";
+import { APP_NAV_ITEMS, isNavItemActive } from "./navItems";
 
 interface AppSidebarProps {
   currentPath: string;
@@ -33,7 +33,7 @@ export function AppSidebar({ currentPath, onNavigate }: AppSidebarProps) {
         </p>
         <ul className="space-y-1">
           {APP_NAV_ITEMS.map((item) => {
-            const active = currentPath === item.path;
+            const active = isNavItemActive(item, currentPath);
             const Icon = item.icon;
             return (
               <li key={item.path}>
@@ -61,9 +61,9 @@ export function AppSidebar({ currentPath, onNavigate }: AppSidebarProps) {
 
       <div className="border-t border-[var(--ek-border)] p-4">
         <div className="rounded-xl bg-[var(--ek-bg)] p-3.5">
-          <p className="text-[12px] font-semibold text-[var(--ek-ink)]">BNB Smart Chain Testnet</p>
+          <p className="text-[12px] font-semibold text-[var(--ek-ink)]">BNB Testnet</p>
           <p className="mt-0.5 text-[11.5px] text-[var(--ek-ink-muted)]">
-            Chain ID 97 · Mock assets only
+            Testnet mode · Mock assets only
           </p>
           <a
             href="/docs"
@@ -73,7 +73,7 @@ export function AppSidebar({ currentPath, onNavigate }: AppSidebarProps) {
             }}
             className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-[var(--ek-primary)] hover:underline"
           >
-            Technical docs <ExternalLink size={12} aria-hidden="true" />
+            Help &amp; docs <ExternalLink size={12} aria-hidden="true" />
           </a>
         </div>
       </div>

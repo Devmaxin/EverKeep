@@ -248,8 +248,8 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
   return (
     <AppLayout title="Settings" currentPath="/app/settings" onNavigate={onNavigate}>
       <AppPageContainer
-        title="Vault settings"
-        subtitle="Manage owner-only reserve split, check-in schedule, grace period, and independent pause controls."
+        title="Settings"
+        subtitle="Adjust your family protection split, check-in schedule, grace period, and safety pauses."
       >
         <div className="space-y-6 max-w-[760px]">
           {wrongNetwork && <NetworkMismatchNotice chainId={chainId} onSwitch={() => void switchNetwork()} />}

@@ -1,4 +1,4 @@
-import { AlertTriangle, Lock, LogOut, ShieldCheck, Wallet } from "lucide-react";
+import { AlertTriangle, Lock, LogOut, ShieldCheck, Unplug, Wallet } from "lucide-react";
 import { useState } from "react";
 import { AppLayout } from "../../components/app/AppLayout";
 import { AppPageContainer } from "../../components/app/AppPageContainer";
@@ -14,7 +14,7 @@ interface SecurityPageProps {
 }
 
 export function SecurityPage({ onNavigate }: SecurityPageProps) {
-  const { user, walletAddress, chainId, status, logout } = useAuth();
+  const { user, walletAddress, walletSource, chainId, status, logout, disconnectWallet } = useAuth();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -26,14 +26,19 @@ export function SecurityPage({ onNavigate }: SecurityPageProps) {
     const ok = await logout();
     setSigningOut(false);
     setConfirmLogout(false);
-    if (ok) onNavigate("/app/connect");
+    if (ok) onNavigate("/");
+  };
+
+  const handleDisconnectWallet = async () => {
+    await disconnectWallet();
+    onNavigate("/app/connect");
   };
 
   return (
     <AppLayout title="Security" currentPath="/app/security" onNavigate={onNavigate}>
       <AppPageContainer
         title="Security & privacy"
-        subtitle="Verified wallet authentication, session protection, and honest privacy boundaries for your Everkeep account."
+        subtitle="Plain summary of what stays private, what is public on BNB Testnet, and how your session is protected."
       >
         <div className="space-y-6 max-w-[820px]">
           {/* A. Wallet authentication */}
@@ -96,12 +101,24 @@ export function SecurityPage({ onNavigate }: SecurityPageProps) {
                 </dd>
               </div>
             </dl>
-            <div>
+            <div className="flex flex-wrap items-center gap-3">
               <Button size="sm" variant="danger" onClick={() => setConfirmLogout(true)}>
                 <LogOut size={15} aria-hidden="true" />
                 Sign out of session
               </Button>
+              {activeAddress && (
+                <Button size="sm" variant="secondary" onClick={() => void handleDisconnectWallet()}>
+                  <Unplug size={15} aria-hidden="true" />
+                  Disconnect wallet
+                </Button>
+              )}
             </div>
+            {walletSource !== "walletconnect" && (
+              <p className="text-[12.5px] leading-relaxed text-[var(--ek-ink-muted)]">
+                Disconnecting clears Everkeep&apos;s app connection so you can reconnect another account. Manage
+                extension-level site permissions directly in MetaMask.
+              </p>
+            )}
           </section>
 
           {/* C. Privacy architecture */}

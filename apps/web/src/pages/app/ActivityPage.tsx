@@ -58,8 +58,8 @@ export function ActivityPage({ onNavigate }: ActivityPageProps) {
   return (
     <AppLayout title="Activity" currentPath="/app/activity" onNavigate={onNavigate}>
       <AppPageContainer
-        title="Activity history"
-        subtitle="Unified on-chain events, tracked transactions, and check-in records. Plaintext confidential amounts and emails are never stored or displayed."
+        title="Activity"
+        subtitle="A simple timeline of deposits, withdrawals, check-ins, and vault updates. Private amounts and emails are never shown."
         actions={
           <Button variant="secondary" size="sm" onClick={() => void loadPage(0, false)} disabled={loading}>
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} aria-hidden="true" />
