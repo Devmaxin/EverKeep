@@ -58,6 +58,14 @@ Verified contract addresses (including the current `VaultFactory`, live demo `Fa
 - **Wallet connection and authentication:** MetaMask and WalletConnect pinned to Chain ID `97`, with Sign-In with Ethereum (SIWE) sessions (`HttpOnly` `__Host-` cookies, Origin checks, and CSRF rotation).
 - **Account-free beneficiary inspection (`/beneficiary`):** Public read-only route to inspect live Chain `97` vault status. After succession executes, matched beneficiaries can decrypt only their own inherited `cUSDCMock` balance.
 
+### Authenticated Dashboard
+
+![Everkeep Authenticated Dashboard](docs/assets/screenshots/everkeep-dashboard.png)
+
+### Beneficiary Management
+
+![Everkeep Beneficiary Management](docs/assets/screenshots/everkeep-beneficiaries.png)
+
 ---
 
 ## Beneficiary Personal Messages
